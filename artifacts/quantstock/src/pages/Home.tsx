@@ -45,11 +45,11 @@ export default function Home() {
         </p>
       </div>
 
-      <div className="w-full max-w-2xl mb-12 animate-in fade-in slide-in-from-bottom-6 duration-700 delay-100 fill-mode-both">
+      <div className="relative z-10 w-full max-w-2xl mb-12 animate-in fade-in slide-in-from-bottom-6 duration-700 delay-100 fill-mode-both">
         <SearchCombobox autoFocus />
       </div>
 
-      <div className="w-full max-w-2xl animate-in fade-in slide-in-from-bottom-8 duration-700 delay-200 fill-mode-both">
+      <div className="relative z-0 w-full max-w-2xl animate-in fade-in slide-in-from-bottom-8 duration-700 delay-200 fill-mode-both">
         <div className="flex items-center gap-2 mb-4 text-sm font-medium text-muted-foreground">
           <TrendingUp className="w-4 h-4" />
           <span>Trending Tickers</span>

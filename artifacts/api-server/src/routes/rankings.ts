@@ -49,6 +49,7 @@ function canRefresh(state: RefreshState): boolean {
 async function scoreAllInBackground(market: Market): Promise<void> {
   const state = refreshStates[market];
   const watchlist = getWatchlist(market);
+  const refreshStartedAt = Date.now();
   state.isRefreshing = true;
   try {
     logger.info(
@@ -116,11 +117,15 @@ async function scoreAllInBackground(market: Market): Promise<void> {
     await batches.reduce(
       (previousBatch, batch, index) =>
         previousBatch.then(async () => {
+          const batchStartedAt = Date.now();
+          let batchSucceeded = 0;
+          let batchFailed = 0;
           await Promise.all(
             batch.map(async (ticker) => {
               try {
                 await getScore(ticker, market);
                 succeeded++;
+                batchSucceeded++;
               } catch (err) {
                 if (err instanceof TickerNotFoundError) {
                   // ticker delisted or not on Yahoo — skip silently
@@ -131,8 +136,21 @@ async function scoreAllInBackground(market: Market): Promise<void> {
                   );
                 }
                 failed++;
+                batchFailed++;
               }
             }),
+          );
+          logger.info(
+            {
+              market,
+              batch: index + 1,
+              batchCount: batches.length,
+              tickers: batch.length,
+              succeeded: batchSucceeded,
+              failed: batchFailed,
+              durationMs: Date.now() - batchStartedAt,
+            },
+            "Rankings batch complete",
           );
           if (index < batches.length - 1) {
             await new Promise((resolve) =>
@@ -146,7 +164,15 @@ async function scoreAllInBackground(market: Market): Promise<void> {
     if (failed === 0) {
       state.lastRefreshAt = new Date();
       state.retryAvailableAt = null;
-      logger.info({ market, succeeded, failed }, "Rankings refresh complete");
+      logger.info(
+        {
+          market,
+          succeeded,
+          failed,
+          durationMs: Date.now() - refreshStartedAt,
+        },
+        "Rankings refresh complete",
+      );
     } else {
       state.retryAvailableAt = new Date(
         Date.now() + PARTIAL_REFRESH_RETRY_DELAY_MS,
@@ -156,6 +182,7 @@ async function scoreAllInBackground(market: Market): Promise<void> {
           market,
           succeeded,
           failed,
+          durationMs: Date.now() - refreshStartedAt,
           retryAvailableAt: state.retryAvailableAt,
         },
         "Rankings refresh partially complete; failed tickers can be retried",

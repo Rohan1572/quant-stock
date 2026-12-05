@@ -10,10 +10,15 @@ The point of working in dispersion rather than raw units is that "20 points of
 ROE above the median" means very different things in a tightly-clustered sector
 and a widely-spread one.
 
+The platform default category weights are valuation `25%`, financial health
+`20%`, profitability `20%`, growth `15%`, risk `10%`, and momentum `10%`.
+Sector overrides and the platform default are stored in `scoring_configs`;
+omitted or invalid database state falls back to these defaults.
+
 ## Invariants
 
 These are easy to break by refactoring, and each one has already caused a wrong
-answer. `npm test` guards all of them.
+answer. `npm run test` guards all of them.
 
 **1. Non-meaningful metrics must stay excluded all the way to aggregation.**
 `MetricDetail.score` has to be a number because the API schema requires it, so
@@ -40,6 +45,10 @@ dropped. `coverageShrink()` pulls it back toward neutral.
 (benchmarks, price history) are multiplied by how much model they are judging.
 Without the gate, a stock with none of its financial data still scored ~52%
 confidence purely for having a clean price series.
+
+The recommendation uses `adjustedScore`, which shrinks the raw overall score
+toward neutral according to confidence. Thin evidence therefore cannot receive
+as strong a buy or sell signal as the raw score alone would imply.
 
 **6. The score range is indicative, not a statistical confidence interval.**
 Its width is a heuristic propagation of metric noise, missing coverage, and a
@@ -72,14 +81,25 @@ Both benchmark tables are static indicative values, not live peer medians; the
 US table is a rough initial baseline and has not been validated against
 point-in-time US peer data.
 
-The DCF uses fixed approximate country assumptions: the existing India values
-remain unchanged, while US scoring uses a 4.2% risk-free rate, 5% equity risk
-premium, no country premium, and 2.5% terminal growth. These assumptions need
-periodic review and should not be read as current market yields.
+The DCF uses fixed approximate country assumptions, not live Treasury or market
+yields:
+
+| Market | Risk-free rate | Equity risk premium | Country risk premium | Terminal growth |
+| ------ | -------------: | ------------------: | -------------------: | --------------: |
+| India  |           6.5% |                5.5% |                 1.5% |            4.5% |
+| US     |           4.2% |                5.0% |                 0.0% |            2.5% |
+
+The two-stage DCF projects 10 years and fades revenue growth toward terminal
+growth. The discount rate is clamped to remain at least 3 percentage points
+above terminal growth and no higher than 25%. These assumptions need periodic
+review and should not be read as current market yields.
+
+Fresh scores are cached for 15 minutes by market and ticker. When recomputation
+fails, the API may serve a compatible stale database row rather than fail.
 
 ## Caveats in the data feed
 
-**Yahoo betas are unreliable for Indian NSE names.** Measured live:
+**Yahoo betas can be unreliable, especially for Indian NSE names.** Measured live:
 
 | Ticker   | Reported beta |
 | -------- | ------------- |
@@ -88,9 +108,9 @@ periodic review and should not be read as current market yields.
 | TCS      | 0.166         |
 | HDFCBANK | 0.404         |
 
-These observations motivate a **Blume adjustment**, `β = ⅓·raw + ⅔·1.0`.
-Betas outside `(0, 3)` are excluded from risk scoring and fall back to `1.0`
-for the illustrative DCF.
+These observations motivate a **Blume adjustment** applied to all markets,
+`β = ⅓·raw + ⅔·1.0`. Betas outside `(0, 3)` are excluded from risk scoring and
+fall back to `1.0` before the adjustment for the illustrative DCF.
 
 **The DCF is an illustrative equity-cash-flow proxy, not a bank-grade
 valuation.** Yahoo free cash flow (operating cash flow less capex) is treated

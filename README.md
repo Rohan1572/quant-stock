@@ -1,18 +1,64 @@
 # Quant Stock
 
-Quant Stock is a full-stack stock scoring workspace with India and US market
-modes, a React frontend, a Vite-based mockup sandbox, and an Express API server.
-India is the default market; both modes currently use Yahoo Finance's
-unofficial, best-effort data endpoints.
+Quant Stock is a full-stack equity screening and scoring workspace for Indian
+and US stocks. It combines a React/Vite interface, an Express API, PostgreSQL
+score storage, and a transparent quantitative scoring engine backed by Yahoo
+Finance data.
+
+> Quant Stock is a screening tool, not investment advice. Scores and fair-value
+> estimates are indicative and must not be used as a trade recommendation.
+
+## Features
+
+- Search stocks and view profiles, price history, scores, confidence, and
+  category breakdowns
+- Switch between Indian NSE/BSE and US equity markets
+- Browse cached market rankings and refresh watchlist scores in the background
+- Customize platform-wide or sector-specific scoring weights
+- Use market-aware benchmarks and scoring configurations
+- Generate the React and Zod API clients from the OpenAPI specification
+- Run database migrations with a real PostgreSQL instance
+
+## Technology
+
+| Area         | Technology                                                     |
+| ------------ | -------------------------------------------------------------- |
+| Frontend     | React 19, Vite, Tailwind CSS, TanStack Query, Wouter           |
+| API          | Express 5, Zod, Pino                                           |
+| Database     | PostgreSQL, Drizzle ORM, node-pg-migrate                       |
+| Scoring      | TypeScript scoring engine with market and sector configuration |
+| API contract | OpenAPI 3.1, generated React Query and Zod clients             |
+| Tooling      | npm workspaces, TypeScript 5.9, ESLint, Prettier               |
+
+## Repository layout
+
+```text
+artifacts/
+  api-server/        Express API, scoring engine, and API tests
+  quantstock/        Main React/Vite application
+  mockup-sandbox/    Vite component and UI playground
+lib/
+  api-spec/          OpenAPI contract and code generation
+  api-client-react/  Generated React Query API client
+  api-zod/           Generated Zod request/response schemas
+  db/                Drizzle schema and PostgreSQL migrations
+docs/
+  scoring-model.md   Scoring invariants and data-quality caveats
+scripts/
+                   Dependency audit, clean, and reinstall tooling
+```
 
 ## Prerequisites
 
-Make sure you have the following installed locally:
-
 - Node.js 24
-- PostgreSQL (required for the API/database-backed flows)
+- npm
+- PostgreSQL
 
-## 1. Install dependencies
+The repository does not track a `package-lock.json`; use `npm install`.
+
+## Quick start
+
+### 1. Install dependencies
 
 From the repository root:
 
@@ -20,128 +66,146 @@ From the repository root:
 npm install
 ```
 
-This repository uses npm workspaces for the frontend, API server, and shared libraries. Repository tooling lives in `scripts/`. If you need a clean reinstall, run `npm run reinstall`.
+### 2. Configure the environment
 
-## 2. Configure environment variables
-
-In PowerShell, set the API environment variables before starting the server:
+Copy the example file:
 
 ```powershell
-$env:PORT="5000"
-$env:BASE_PATH="/"
-$env:DATABASE_URL="postgresql://postgres:postgres@localhost:5432/quantstock"
+Copy-Item .env.example .env
 ```
 
-> The frontend and mockup sandbox can usually run without a database, but the API server expects a valid database connection for the DB-backed routes.
+Update at least `PORT` and `DATABASE_URL` in `.env`:
 
-## 3. Database setup
+```dotenv
+PORT=5000
+DATABASE_URL=postgresql://postgres:your-password@localhost:5432/quantstock
+```
 
-Create the `quantstock` PostgreSQL database before starting the API server. The API bootstraps the required migration state automatically on first connect, and the explicit migration command is still available from the repository root:
+The API server requires `PORT` and a valid `DATABASE_URL`. Frontend-only tooling
+can start without PostgreSQL, but database-backed API routes cannot.
+
+### 3. Create and migrate the database
+
+Create a PostgreSQL database named `quantstock`, then apply the migrations:
 
 ```powershell
 npm run db:migrate
 ```
 
-## 4. Run the app locally
+The API migration scripts are:
 
-Start the API server first in a separate PowerShell terminal. Set the variables from step 2, then run:
+| Command                   | Purpose                  |
+| ------------------------- | ------------------------ |
+| `npm run db:migrate`      | Apply pending migrations |
+| `npm run db:migrate:down` | Roll back migrations     |
+
+### 4. Start the API
+
+In one terminal:
 
 ```powershell
 npm run dev:api
 ```
 
-The API server watches its sources and the libraries it bundles, recompiling and restarting on save. A build error is reported but leaves the last working server running. It listens on `http://localhost:5000`; the frontend dev server proxies `/api` to it.
+The API listens on `http://localhost:5000` by default and exposes routes under
+`/api`.
 
-### Frontend app
+### 5. Start the frontend
+
+In a second terminal:
 
 ```powershell
-$env:PORT="3000"
-$env:BASE_PATH="/"
 npm run dev
 ```
 
 Open `http://localhost:3000`.
 
-### Mockup sandbox
+The Vite development server proxies `/api` requests to the API port.
+
+### Optional: Start the mockup sandbox
 
 ```powershell
-$env:PORT="3001"
 npm run dev:mockup
 ```
 
 Open `http://localhost:3001`.
 
-## 5. Generate API artifacts
+## Environment variables
 
-If the OpenAPI contract changes, regenerate the client and schema code:
+| Variable             | Required            | Default           | Purpose                                |
+| -------------------- | ------------------- | ----------------- | -------------------------------------- |
+| `PORT`               | API                 | `5000`            | Express API listen port                |
+| `DATABASE_URL`       | API/database routes | None              | PostgreSQL connection string           |
+| `BASE_PATH`          | No                  | `/`               | Vite application base path             |
+| `API_PORT`           | No                  | `5000`            | Frontend proxy target port             |
+| `VITE_ALLOWED_HOSTS` | No                  | Localhost hosts   | Additional Vite Host allowlist entries |
+| `CORS_ORIGINS`       | No                  | Localhost origins | Extra comma-separated API CORS origins |
+| `LOG_LEVEL`          | No                  | `info`            | Pino log level                         |
+| `NODE_ENV`           | No                  | `development`     | Node environment                       |
 
-```powershell
-npm run codegen
-```
+Never commit `.env` or real database credentials.
 
-## 6. Typecheck, test, lint and build
+## API routes
 
-Run the full workspace validation:
+The API contract is defined in
+[`lib/api-spec/openapi.yaml`](lib/api-spec/openapi.yaml).
 
-```powershell
-npm run typecheck
-```
+| Method | Route                                   | Purpose                                  |
+| ------ | --------------------------------------- | ---------------------------------------- |
+| `GET`  | `/api/health`                           | Health check                             |
+| `GET`  | `/api/stocks/search?market=india&q=...` | Search stocks                            |
+| `GET`  | `/api/stocks/:ticker`                   | Get a stock profile                      |
+| `GET`  | `/api/stocks/:ticker/score`             | Get score summary                        |
+| `GET`  | `/api/stocks/:ticker/score/details`     | Get metrics and category details         |
+| `GET`  | `/api/stocks/:ticker/history/:range`    | Get 1-month to 5-year history            |
+| `GET`  | `/api/rankings?market=india`            | Get cached market rankings               |
+| `POST` | `/api/rankings/refresh?market=india`    | Refresh watchlist scores                 |
+| `GET`  | `/api/scoring-configs`                  | List scoring configurations              |
+| `POST` | `/api/scoring-configs`                  | Create or update platform/sector weights |
 
-Run the scoring engine test suite:
+Stock, score, and history routes accept `X-Market: india` or `X-Market: us`.
 
-```powershell
-npm run test
-```
+## Scoring model
 
-Run ESLint with the recommended JavaScript, TypeScript, HTML, and SonarJS rules:
+The engine blends six categories:
 
-```powershell
-npm run lint
-```
+1. Valuation
+2. Financial health
+3. Profitability
+4. Growth
+5. Risk
+6. Momentum
 
-Git commit messages are checked by Husky and must use Conventional Commits, for example `feat(api): add company search`.
+Metrics are compared with sector benchmarks and sector dispersion, then
+aggregated with configurable category weights. Missing data is not treated as
+neutral in the final weighted score, and confidence is adjusted for coverage.
 
-Apply the fixes ESLint can make automatically:
+Read [`docs/scoring-model.md`](docs/scoring-model.md) before changing the model.
+It documents the invariants, market assumptions, Yahoo Finance caveats, and
+beta and DCF limitations.
 
-```powershell
-npm run lint:fix
-```
+## Development commands
 
-Check or apply formatting (Prettier; generated code is ignored):
+| Command                        | Purpose                                         |
+| ------------------------------ | ----------------------------------------------- |
+| `npm run dev`                  | Start the main frontend                         |
+| `npm run dev:api`              | Start the API in watch mode                     |
+| `npm run dev:mockup`           | Start the UI mockup sandbox                     |
+| `npm run codegen`              | Regenerate API clients and Zod schemas          |
+| `npm run typecheck`            | Typecheck libraries and applications            |
+| `npm run test`                 | Run all workspace test suites                   |
+| `npm run lint`                 | Run ESLint with warnings treated as errors      |
+| `npm run lint:fix`             | Apply ESLint fixes                              |
+| `npm run format:check`         | Check formatting                                |
+| `npm run format`               | Format the repository                           |
+| `npm run audit:deps`           | Check workspace dependency declarations         |
+| `npm audit --audit-level=high` | Check for high or critical advisories           |
+| `npm run build`                | Typecheck and build all applications            |
+| `npm run verify`               | Run the complete local CI verification sequence |
+| `npm run clean`                | Remove build output and TypeScript build state  |
+| `npm run reinstall`            | Clean install state and run `npm install`       |
 
-```powershell
-npm run format:check
-npm run format
-```
-
-Check that every workspace declares what it imports:
-
-```powershell
-npm run audit:deps
-```
-
-Check for dependency vulnerabilities:
-
-```powershell
-npm audit
-```
-
-This reports all dependency vulnerabilities and fails only for high or critical findings.
-
-It replaced `fast-glob` in the mockup sandbox, which was the only route to a
-high-severity `braces` stack-exhaustion advisory (CVE-2026-93687) with no
-patched release — `node:fs`'s built-in glob does the same job and removed
-`fast-glob`, `micromatch` and `braces` from the tree entirely.
-
-Build everything:
-
-```powershell
-npm run build
-```
-
-The API bundle is minified by default, with linked source maps retained. To
-inspect which inputs contribute to it, run the build with `ANALYZE_BUNDLE=1`
-set. In PowerShell:
+For a full bundle analysis:
 
 ```powershell
 $env:ANALYZE_BUNDLE="1"
@@ -149,69 +213,73 @@ npm run --workspace=@workspace/api-server build
 Remove-Item Env:ANALYZE_BUNDLE
 ```
 
-Run every CI check in one go, in the same order CI uses:
+## API contract workflow
+
+When [`lib/api-spec/openapi.yaml`](lib/api-spec/openapi.yaml) changes:
 
 ```powershell
-npm run verify
+npm run codegen
+npm run format
 ```
 
-Discard all build output. `dist/` and the `.tsbuildinfo` files must go together —
-leaving the latter makes `tsc --build` trust stale state and skip emitting:
-
-```powershell
-npm run clean
-```
+Commit the generated React and Zod client output together with the contract
+change.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs the dependency audit, typecheck, tests, lint,
-format check and build on every push to `main` and on every pull request, so the
-checks above are enforced rather than left to habit. A second job applies the
-migrations up, down and up again against a real Postgres.
+The CI workflow verifies dependencies, dependency declarations, typechecking,
+tests, lint, formatting, builds, and migrations:
 
-Changes that touch the API contract must run `npm run codegen` and commit the
-generated output.
+- `npm run audit:deps`
+- `npm audit --audit-level=high`
+- `npm run typecheck`
+- `npm run test`
+- `npm run lint`
+- `npm run format:check`
+- `npm run build:apps`
+- PostgreSQL migrations: up, down, and up
 
-### Dependency updates
+Use `npm run verify` to run the local checks in the same broad sequence used
+for CI.
 
-`package-lock.json` is intentionally not tracked. Dependencies are reviewed and
-bumped deliberately — typically once a week, or in response to an advisory —
-rather than drifting in from upstream between commits.
+Git commit messages are checked by Husky and should use Conventional Commits,
+for example:
 
-The trade-off is that CI resolves the current tree on every run instead of a
-pinned one, so a new transitive release can break a build that passed an hour
-earlier. That is the accepted cost of reviewing upgrades in one place instead of
-reviewing them in a diff nobody reads. If a build fails right after a green run,
-check whether an upstream package moved before suspecting the code.
+```text
+feat(api): add company search
+fix(scoring): exclude invalid multiples
+docs: update setup instructions
+```
 
-## Project structure
+## Deployment
 
-- `artifacts/api-server/` — Express API server (scoring engine + test suite)
-- `artifacts/quantstock/` — main React/Vite frontend
-- `artifacts/mockup-sandbox/` — Vite mockup playground
-- `docs/` — scoring model notes and data-source caveats
-- `lib/api-spec/` — OpenAPI contract and codegen config
-- `lib/api-client-react/` — generated React API client
-- `lib/api-zod/` — generated Zod schemas
-- `lib/db/` — Drizzle schema and migrations setup
-- `scripts/` — repository tooling for dependency checks, clean builds, and reinstalls
+The repository includes a Vercel multi-service configuration:
 
-## Scoring model
+- `artifacts/api-server` is deployed as an Express service
+- `artifacts/quantstock` is deployed as the main Vite application
+- `artifacts/mockup-sandbox` is available under `/preview`
+- `/api/*` is rewritten to the API service
+- `/rankings`, `/scoring-config`, and `/stocks/*` are rewritten to the frontend
 
-The score is a weighted blend of six categories, each scored against sector
-benchmarks. Read `docs/scoring-model.md` before changing it — it covers the
-invariants that are easy to break, and the caveats in the upstream data feed
-that have already caused wrong results.
+Configure `DATABASE_URL`, `PORT`, `CORS_ORIGINS`, and any required host/base
+path settings in the deployment environment. Local `.env` values are not
+automatically deployed.
 
-The market selector switches between Indian NSE/BSE stocks and a curated US
-large-cap watchlist. Scores are screened estimates, not investment advice;
-Yahoo Finance is unofficial and has no service-level guarantee.
+## Data and security notes
+
+- Yahoo Finance endpoints are unofficial and best-effort.
+- Indian beta values and static sector benchmarks require periodic validation.
+- Market refreshes are rate-limited in memory and reset when the API restarts.
+- CORS and Vite Host allowlists are restricted by default.
+- API responses, ratings, score ranges, and DCF values are not calibrated
+  investment recommendations.
 
 ## Troubleshooting
 
-- If npm reports missing native modules during the install or build, run `npm run reinstall` from the repo root.
-- If the API server fails before startup, verify that `DATABASE_URL` is set correctly.
-- If the Vite dev server does not start as expected, confirm that `PORT` and `BASE_PATH` are set or use the defaults already configured in the Vite files.
-- If the dev server returns "Blocked request" — or won't load from another device on the LAN — the hostname isn't in the Host allowlist. Add it to `VITE_ALLOWED_HOSTS` in `.env`.
-- If the frontend can't reach `/api`, keep `API_PORT` (default `5000`) in step with the API's `PORT`.
-- If the browser blocks an API response, the origin isn't in the CORS allowlist. Add it to `CORS_ORIGINS` in `.env`.
+- Missing native modules or startup failures: run `npm run reinstall`.
+- API will not start: confirm `PORT` and `DATABASE_URL` are set.
+- Frontend cannot reach `/api`: keep `API_PORT` equal to the API `PORT`.
+- Vite reports a blocked host: add the hostname to `VITE_ALLOWED_HOSTS`.
+- Browser blocks API responses: add the frontend origin to `CORS_ORIGINS`.
+- Database migration fails: verify the database exists and credentials have
+  migration privileges.

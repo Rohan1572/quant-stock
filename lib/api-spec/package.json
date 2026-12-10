@@ -6,6 +6,6 @@
     "codegen": "orval --config ./orval.config.ts && node ./postprocess-generated-client.mjs"
   },
   "devDependencies": {
-    "orval": "8.34.0"
+    "orval": "8.45.0"
   }
 }

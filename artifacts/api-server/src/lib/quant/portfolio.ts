@@ -16,7 +16,7 @@ export interface PortfolioHoldingInput {
   sector?: string | null;
 }
 
-export interface PortfolioAction {
+interface PortfolioAction {
   ticker: string;
   side: "sell" | "buy" | "hold";
   quantity: number;
@@ -45,7 +45,7 @@ export interface PortfolioAnalysis {
   warnings: string[];
 }
 
-export function roundMoney(value: number): number {
+function roundMoney(value: number): number {
   return Math.round(value * 100) / 100;
 }
 

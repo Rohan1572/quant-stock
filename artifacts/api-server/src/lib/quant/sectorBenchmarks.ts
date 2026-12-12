@@ -18,7 +18,7 @@ export interface SectorBenchmark {
   debtToEquity: number;
 }
 
-export const BENCHMARK_VERSION = "2026.12.1-static";
+const BENCHMARK_VERSION = "2026.12.1-static";
 
 export function getBenchmarkMetadata(
   sector: string | null,

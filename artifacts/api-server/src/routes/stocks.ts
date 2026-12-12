@@ -77,6 +77,9 @@ router.get("/stocks/:ticker/score", async (req, res): Promise<void> => {
     res.json(
       GetStockScoreSummaryResponse.parse({
         ticker: score.ticker,
+        scoringModelVersion: score.scoringModelVersion,
+        benchmarkVersion: score.benchmarkVersion,
+        benchmarkSource: score.benchmarkSource,
         overallScore: score.overallScore,
         recommendation: score.recommendation,
         confidence: score.confidence,
@@ -119,6 +122,9 @@ router.get("/stocks/:ticker/score/details", async (req, res): Promise<void> => {
     res.json(
       GetStockScoreDetailsResponse.parse({
         ticker: score.ticker,
+        scoringModelVersion: score.scoringModelVersion,
+        benchmarkVersion: score.benchmarkVersion,
+        benchmarkSource: score.benchmarkSource,
         overallScore: score.overallScore,
         recommendation: score.recommendation,
         confidence: score.confidence,

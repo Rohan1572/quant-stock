@@ -18,6 +18,23 @@ export interface SectorBenchmark {
   debtToEquity: number;
 }
 
+export const BENCHMARK_VERSION = "2026.12.1-static";
+
+export function getBenchmarkMetadata(
+  sector: string | null,
+  market: Market = "india",
+): {
+  version: string;
+  source: "sector" | "market_default";
+  sector: string | null;
+} {
+  return {
+    version: BENCHMARK_VERSION,
+    source: hasSectorBenchmark(sector, market) ? "sector" : "market_default",
+    sector,
+  };
+}
+
 const DEFAULT_BENCHMARK: SectorBenchmark = {
   peRatio: 24,
   pbRatio: 3.2,

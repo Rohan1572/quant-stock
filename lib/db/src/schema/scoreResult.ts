@@ -22,6 +22,9 @@ export const scoreResultsTable = pgTable(
     computedAt: timestamp("computed_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    scoringModelVersion: text("scoring_model_version"),
+    benchmarkVersion: text("benchmark_version"),
+    benchmarkSource: text("benchmark_source"),
     overallScore: real("overall_score").notNull(),
     recommendation: text("recommendation").notNull(),
     confidence: real("confidence").notNull(),

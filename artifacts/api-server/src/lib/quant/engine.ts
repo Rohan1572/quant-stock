@@ -16,12 +16,14 @@ import {
   shrinkToConfidence,
   round,
   normalizeRecommendation,
+  SCORING_MODEL_VERSION,
   type CategoryWeights,
   type ConfidenceBreakdown,
   type ConfidenceLevel,
   type DcfAssumptions,
   type ScoreRange,
 } from "./scoring";
+import { getBenchmarkMetadata } from "./sectorBenchmarks";
 import { buildExplanation, buildTopFactors, buildRiskFlags } from "./explain";
 
 export { TickerNotFoundError } from "./scoringInputs";
@@ -85,6 +87,9 @@ function toWeights(row: {
 
 export interface ComputedScore {
   ticker: string;
+  scoringModelVersion: string;
+  benchmarkVersion: string;
+  benchmarkSource: "sector" | "market_default";
   overallScore: number;
   recommendation: ReturnType<typeof recommendationFromScore>;
   confidence: number;
@@ -150,9 +155,13 @@ async function computeFreshScore(
   );
   const topFactors = buildTopFactors(categories);
   const riskFlags = buildRiskFlags(snapshot, categories, profile.sector);
+  const benchmarkMetadata = getBenchmarkMetadata(profile.sector, market);
 
   return {
     ticker,
+    scoringModelVersion: SCORING_MODEL_VERSION,
+    benchmarkVersion: benchmarkMetadata.version,
+    benchmarkSource: benchmarkMetadata.source,
     overallScore: round(overallScore, 1),
     recommendation,
     confidence,
@@ -232,13 +241,15 @@ async function loadScore(
     .limit(1);
 
   return resolveScoreCache({
-    cached: cached
-      ? {
-          value: cached,
-          computedAt: cached.computedAt,
-          dcfAssumptions: cached.dcfAssumptions,
-        }
-      : null,
+    cached:
+      cached?.scoringModelVersion === SCORING_MODEL_VERSION &&
+      Boolean(cached?.benchmarkVersion)
+        ? {
+            value: cached,
+            computedAt: cached.computedAt,
+            dcfAssumptions: cached.dcfAssumptions,
+          }
+        : null,
     now: Date.now(),
     ttlMs: SCORE_CACHE_TTL_MS,
     compute: () => computeFreshScore(normalized, market),
@@ -256,6 +267,9 @@ async function loadScore(
           ticker: normalized,
           market,
           computedAt: fresh.computedAt,
+          scoringModelVersion: fresh.scoringModelVersion,
+          benchmarkVersion: fresh.benchmarkVersion,
+          benchmarkSource: fresh.benchmarkSource,
           overallScore: fresh.overallScore,
           recommendation: fresh.recommendation,
           confidence: fresh.confidence,
@@ -276,6 +290,9 @@ async function loadScore(
           target: [scoreResultsTable.market, scoreResultsTable.ticker],
           set: {
             computedAt: fresh.computedAt,
+            scoringModelVersion: fresh.scoringModelVersion,
+            benchmarkVersion: fresh.benchmarkVersion,
+            benchmarkSource: fresh.benchmarkSource,
             overallScore: fresh.overallScore,
             recommendation: fresh.recommendation,
             confidence: fresh.confidence,
@@ -300,6 +317,9 @@ async function loadScore(
 function rowToComputedScore(row: {
   ticker: string;
   market: string;
+  scoringModelVersion: string | null;
+  benchmarkVersion: string | null;
+  benchmarkSource: string | null;
   overallScore: number;
   recommendation: string;
   confidence: number;
@@ -345,6 +365,10 @@ function rowToComputedScore(row: {
     : (row.explanation as ComputedScore["explanation"]);
   return {
     ticker: row.ticker,
+    scoringModelVersion: row.scoringModelVersion ?? "legacy",
+    benchmarkVersion: row.benchmarkVersion ?? "legacy",
+    benchmarkSource:
+      row.benchmarkSource === "sector" ? "sector" : "market_default",
     overallScore: row.overallScore,
     recommendation,
     confidence: row.confidence,

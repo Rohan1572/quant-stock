@@ -15,8 +15,12 @@ import {
   scoreRisk,
   scoreValuation,
   shrinkToConfidence,
+  SCORING_MODEL_VERSION,
 } from "../src/lib/quant/scoring";
-import { getSectorBenchmark } from "../src/lib/quant/sectorBenchmarks";
+import {
+  getBenchmarkMetadata,
+  getSectorBenchmark,
+} from "../src/lib/quant/sectorBenchmarks";
 import { buildExplanation, buildRiskFlags } from "../src/lib/quant/explain";
 import {
   coverage,
@@ -112,6 +116,14 @@ const DEFAULT_WEIGHTS = {
 };
 
 describe("scoring configuration and labels", () => {
+  it("exposes versioned scoring and benchmark provenance", () => {
+    assert.match(SCORING_MODEL_VERSION, /^\d{4}\.\d{2}\.\d+$/);
+    assert.deepEqual(getBenchmarkMetadata("Technology", "india"), {
+      version: "2026.12.1-static",
+      source: "sector",
+      sector: "Technology",
+    });
+  });
   it("rejects negative, oversized, and incorrectly summed category weights", () => {
     assert.equal(isValidCategoryWeights(DEFAULT_WEIGHTS), true);
     assert.equal(

@@ -26,6 +26,8 @@ import {
   type WeightedScore,
 } from "./statistics";
 
+export const SCORING_MODEL_VERSION = "2026.12.1";
+
 export { round } from "./statistics";
 
 export type Recommendation =

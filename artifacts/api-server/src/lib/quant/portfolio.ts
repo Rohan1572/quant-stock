@@ -29,9 +29,21 @@ interface PortfolioAction {
 
 export type PortfolioAnalysisStatus = "complete" | "partial" | "blocked";
 
+export type ExcludedHoldingReason =
+  | "missing_price"
+  | "missing_score"
+  | "candidate_data_unavailable";
+
+export interface ExcludedHolding {
+  ticker: string;
+  reason: ExcludedHoldingReason;
+}
+
 export interface PortfolioAnalysis {
   status: PortfolioAnalysisStatus;
+  /** @deprecated Use excludedHoldings; kept for backward compatibility. */
   blockedHoldings: string[];
+  excludedHoldings: ExcludedHolding[];
   rulesVersion: "portfolio-rules-v1";
   analysisFingerprint: string;
   riskProfile: RiskProfile;
@@ -85,8 +97,9 @@ export async function analyzePortfolio(input: {
   const freshCashBudget = input.freshCashBudgetMinor / 100;
   const warnings: string[] = [];
   const actions: PortfolioAction[] = [];
-  const blockedHoldings: string[] = [];
-  const missingScoreHoldings: string[] = [];
+  const excludedHoldings: ExcludedHolding[] = [];
+  let scoredCount = 0;
+  let hasCandidateGap = false;
   const positions: Array<{
     ticker: string;
     sector: string | null;
@@ -112,7 +125,7 @@ export async function analyzePortfolio(input: {
       warnings.push(
         `${holding.ticker}: stale or missing price; quantity actions blocked`,
       );
-      blockedHoldings.push(holding.ticker);
+      excludedHoldings.push({ ticker: holding.ticker, reason: "missing_price" });
       continue;
     }
     positions.push({
@@ -125,32 +138,7 @@ export async function analyzePortfolio(input: {
     });
   }
 
-  const stockValue = positions.reduce((sum, p) => sum + p.value, 0);
-  const openingValue = stockValue + freshCashBudget;
-  if (blockedHoldings.length > 0) {
-    const freshCashBudgetValue = roundMoney(freshCashBudget);
-    return {
-      status: "blocked",
-      blockedHoldings,
-      rulesVersion: "portfolio-rules-v1",
-      analysisFingerprint: "blocked-missing-holding-data",
-      riskProfile: input.riskProfile,
-      market: input.market,
-      currency: input.currency,
-      openingValue: roundMoney(openingValue),
-      freshCashBudget: freshCashBudgetValue,
-      modeledSaleProceeds: 0,
-      purchaseCapacity: freshCashBudgetValue,
-      proposedFreshPurchases: 0,
-      proposedProceedsPurchases: 0,
-      remainingCash: freshCashBudgetValue,
-      actions: [],
-      warnings: [
-        ...warnings,
-        "Complete portfolio analysis blocked; no buy or sell quantities are generated until all held tickers have usable prices.",
-      ],
-    };
-  }
+  // openingValue is declared below, after scoring determines the analysable book.
   let saleProceeds = 0;
 
   const positionScores = await batch(positions, 5, async (position) => {
@@ -163,14 +151,24 @@ export async function analyzePortfolio(input: {
       return { position, score: null };
     }
   });
+  // Excluded (unscored/unpriced) tickers must not inflate weights, targets,
+  // or sector exposure of the remaining book.
+  const scoredPositions = positions.filter((p) =>
+    positionScores.some((s) => s.score && s.position.ticker === p.ticker),
+  );
+  const openingValue = roundMoney(
+    scoredPositions.reduce((sum, p) => sum + p.value, 0) + freshCashBudget,
+  );
+
   for (const { position, score } of positionScores) {
     if (!score) {
       warnings.push(
         `${position.ticker}: score unavailable; no sell recommendation`,
       );
-      missingScoreHoldings.push(position.ticker);
+      excludedHoldings.push({ ticker: position.ticker, reason: "missing_score" });
       continue;
     }
+    scoredCount += 1;
 
     const weight = openingValue > 0 ? (position.value / openingValue) * 100 : 0;
     const targetWeight = Math.min(profile.maxPosition, weight);
@@ -315,9 +313,13 @@ export async function analyzePortfolio(input: {
   for (const candidate of candidateResults) {
     if (!candidate) continue;
     if ("unavailableTicker" in candidate) {
-      warnings.push(
-        `${candidate.unavailableTicker}: candidate data unavailable`,
-      );
+      const unavailableTicker: string = candidate.unavailableTicker ?? "";
+      warnings.push(`${unavailableTicker}: candidate data unavailable`);
+      excludedHoldings.push({
+        ticker: unavailableTicker,
+        reason: "candidate_data_unavailable",
+      });
+      hasCandidateGap = true;
       continue;
     }
     ranked.push(candidate);
@@ -331,7 +333,7 @@ export async function analyzePortfolio(input: {
   );
 
   const sectorWeights = new Map<string, number>();
-  for (const position of positions) {
+  for (const position of scoredPositions) {
     sectorWeights.set(
       position.sector ?? "Unknown",
       (sectorWeights.get(position.sector ?? "Unknown") ?? 0) + position.value,
@@ -340,7 +342,7 @@ export async function analyzePortfolio(input: {
 
   const targetCount = Math.min(
     profile.midpoint,
-    ranked.length + positions.length,
+    ranked.length + scoredPositions.length,
   );
   for (const candidate of ranked) {
     if (actions.filter((a) => a.side === "buy").length >= targetCount) break;
@@ -386,6 +388,28 @@ export async function analyzePortfolio(input: {
     });
   }
 
+  // Never block a usable book over a few bad tickers: recommendations are
+  // generated from scored positions only, exclusions are reported with
+  // reasons, and only a book with nothing analysable is blocked.
+  const dedupedExcluded = [
+    ...new Map(excludedHoldings.map((e) => [e.ticker, e])).values(),
+  ];
+  const holdingExclusions = dedupedExcluded.filter(
+    (e) => e.reason !== "candidate_data_unavailable",
+  );
+  let status: PortfolioAnalysisStatus = "complete";
+  if (holdingExclusions.length > 0 || hasCandidateGap) status = "partial";
+  if (scoredCount === 0 && actions.length === 0) status = "blocked";
+  if (status === "blocked") {
+    warnings.push(
+      `Complete portfolio analysis blocked: no held ticker had usable price and score data; ${dedupedExcluded.length} position(s) excluded (see excludedHoldings).`,
+    );
+  } else if (status === "partial") {
+    warnings.push(
+      "Partial preview: recommendations are based on the analysable holdings only and are provisional; excluded positions are listed in excludedHoldings with reasons.",
+    );
+  }
+
   const freshUsed = Math.min(allocated, spendableFresh);
   const proceedsUsed = Math.max(0, allocated - freshUsed);
   warnings.push(
@@ -403,28 +427,10 @@ export async function analyzePortfolio(input: {
     .toString("base64url")
     .slice(0, 64);
 
-  let status: PortfolioAnalysisStatus = "complete";
-  if (missingScoreHoldings.length > 0) {
-    status = "partial";
-    blockedHoldings.push(...missingScoreHoldings);
-    warnings.push(
-      `Partial preview: ${missingScoreHoldings.length} holding(s) without score data excluded from sell/buy quantities: ${missingScoreHoldings.join(", ")}. Recommendations are provisional; target weights and turnover may be incomplete.`,
-    );
-  }
-
-  const candidateWarnings = warnings.filter(
-    (w) => w.includes("candidate data unavailable"),
-  );
-  if (candidateWarnings.length > 0) {
-    if (status === "complete") status = "partial";
-    warnings.push(
-      "Partial preview: some candidate data unavailable; buy recommendations may be incomplete and provisional.",
-    );
-  }
-
   return {
     status,
-    blockedHoldings,
+    blockedHoldings: dedupedExcluded.map((e) => e.ticker),
+    excludedHoldings: dedupedExcluded,
     rulesVersion: "portfolio-rules-v1",
     analysisFingerprint,
     riskProfile: input.riskProfile,

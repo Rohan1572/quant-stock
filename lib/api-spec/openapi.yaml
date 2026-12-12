@@ -992,6 +992,22 @@ components:
         rationale:
           type: string
 
+    ExcludedHolding:
+      type: object
+      required: [ticker, reason]
+      properties:
+        ticker:
+          type: string
+        reason:
+          type: string
+          enum: [missing_price, missing_score, candidate_data_unavailable]
+          description: >-
+            missing_price: no usable price, so the position cannot be valued
+            or weighted. missing_score: price exists but scoring failed (often
+            missing fundamentals/history, not price). Score is computed from
+            profile + financial snapshot + price history.
+            candidate_data_unavailable: watchlist candidate could not be scored.
+
     PortfolioAnalysis:
       type: object
       required:
@@ -1010,6 +1026,7 @@ components:
           proposedProceedsPurchases,
           remainingCash,
           blockedHoldings,
+          excludedHoldings,
           actions,
           warnings,
         ]
@@ -1048,6 +1065,12 @@ components:
           type: array
           items:
             type: string
+          description: Deprecated; use excludedHoldings (ticker + reason). Kept for backward compatibility.
+        excludedHoldings:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExcludedHolding"
+          description: Positions removed from analysis with reason; recommendations still generated from remaining holdings.
         portfolioRevision:
           type: integer
         actions:

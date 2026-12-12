@@ -447,9 +447,22 @@ export default function Portfolio() {
   } else if (analysisStatus === "partial") {
     analysisTitle = "Partial preview";
   }
-  const blockedHoldingsLabel = Array.isArray(analysis?.blockedHoldings)
-    ? analysis.blockedHoldings.join(", ")
-    : "none";
+  const excludedReasonLabel: Record<string, string> = {
+    missing_price: "no usable price",
+    missing_score: "score unavailable",
+    candidate_data_unavailable: "candidate data unavailable",
+  };
+  const excludedEntries = Array.isArray(analysis?.excludedHoldings)
+    ? (analysis.excludedHoldings as Array<{ ticker: string; reason?: string }>)
+    : [];
+  let blockedHoldingsLabel = "none";
+  if (excludedEntries.length > 0) {
+    blockedHoldingsLabel = excludedEntries
+      .map((e) => `${e.ticker} (${excludedReasonLabel[e.reason ?? ""] ?? e.reason ?? "excluded"})`)
+      .join(", ");
+  } else if (Array.isArray(analysis?.blockedHoldings)) {
+    blockedHoldingsLabel = analysis.blockedHoldings.join(", ");
+  }
 
   return (
     <div className="container mx-auto p-4 md:p-8 space-y-6 max-w-6xl">
@@ -795,8 +808,8 @@ export default function Portfolio() {
             {analysisStatus !== "complete" && (
               <div aria-live="polite" className="mt-2 rounded-lg border border-amber-400 bg-amber-100 p-3 text-sm">
                 {analysisStatus === "partial"
-                  ? "Partial preview: recommendations are provisional; target weights and turnover may be incomplete."
-                  : "Complete analysis blocked: no buy or sell quantities are generated until all held tickers have usable price and score data."}{" "}
+                  ? "Partial preview: recommendations below are based on the analysable holdings only; excluded positions are listed with reasons and are provisional."
+                  : "Complete analysis blocked: no held ticker had usable price and score data, so no recommendations are generated."}{" "}
                 <br />
                 Excluded positions: {blockedHoldingsLabel}
               </div>

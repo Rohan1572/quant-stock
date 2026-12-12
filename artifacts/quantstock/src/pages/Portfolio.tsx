@@ -195,6 +195,10 @@ export default function Portfolio() {
   }
 
   async function accessPortfolio() {
+    if (!/^\d{10}$/.test(code)) {
+      setError("Enter exactly 10 digits");
+      return;
+    }
     setLoading(true);
     setError("");
     try {
@@ -431,6 +435,15 @@ export default function Portfolio() {
                 }
               />
             </div>
+            {error && (
+              <p
+                role="alert"
+                aria-live="polite"
+                className="text-sm text-destructive"
+              >
+                {error}
+              </p>
+            )}
           </CardContent>
         </Card>
       )}

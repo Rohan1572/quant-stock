@@ -48,6 +48,25 @@ interface PortfolioResponse {
   currency: "INR" | "USD";
 }
 
+function validStoredHoldings(holdings: ParsedPortfolioHolding[]) {
+  return holdings
+    .filter(
+      (holding) =>
+        holding.ticker.trim().length > 0 &&
+        Number.isFinite(holding.quantity) &&
+        holding.quantity > 0 &&
+        Number.isFinite(holding.avgCost) &&
+        holding.avgCost > 0,
+    )
+    .map(({ ticker, exchange, quantity, avgCost, sector }) => ({
+      ticker: ticker.trim().toUpperCase(),
+      exchange,
+      quantity,
+      avgCost,
+      sector,
+    }));
+}
+
 async function readApiResponse<T>(
   response: Response,
   fallbackMessage: string,
@@ -100,7 +119,6 @@ export default function Portfolio() {
 
   function markChanged() {
     setChanged(true);
-    setAnalysis(null);
   }
 
   async function uploadFile(file: File) {
@@ -111,10 +129,7 @@ export default function Portfolio() {
       if (portfolio) {
         setHoldings(parsed);
         setChanged(true);
-        setAnalysis(null);
-        setError(
-          "Import parsed as a proposed replacement. Review all rows, then save to replace the stored holdings.",
-        );
+        setError("");
         return;
       }
       setHoldings(parsed);
@@ -137,28 +152,6 @@ export default function Portfolio() {
       setError("Upload or enter at least one holding");
       return;
     }
-    const unresolved = holdings.filter((holding) => holding.error);
-    if (unresolved.length > 0) {
-      setError(
-        `Fix or remove ${unresolved.length} unresolved import row${unresolved.length === 1 ? "" : "s"} before saving`,
-      );
-      return;
-    }
-    if (
-      holdings.some(
-        (holding) =>
-          !holding.ticker.trim() ||
-          !Number.isFinite(holding.quantity) ||
-          holding.quantity <= 0 ||
-          !Number.isFinite(holding.avgCost) ||
-          holding.avgCost <= 0,
-      )
-    ) {
-      setError(
-        "Every holding needs a ticker, positive quantity, and positive average cost",
-      );
-      return;
-    }
     const budgetMinor = Math.round(Number(budget) * 100);
     if (!Number.isFinite(budgetMinor) || budgetMinor < 0) {
       setError("Enter a valid fresh-cash budget");
@@ -177,15 +170,7 @@ export default function Portfolio() {
           riskProfile,
           buyBudgetMinor: Math.round(Number(budget) * 100),
           saleProceedsPolicy: salePolicy,
-          holdings: holdings.map(
-            ({ ticker, exchange, quantity, avgCost, sector }) => ({
-              ticker,
-              exchange,
-              quantity,
-              avgCost,
-              sector,
-            }),
-          ),
+          holdings: validStoredHoldings(holdings),
         }),
       });
       const data = await readApiResponse<{
@@ -276,25 +261,7 @@ export default function Portfolio() {
   async function saveAndMaybeReassess(reassess: boolean) {
     if (!portfolio) return;
     const budgetMinor = Math.round(Number(budget) * 100);
-    const unresolved = holdings.filter((holding) => holding.error);
-    if (unresolved.length > 0) {
-      setError(
-        `Fix or remove ${unresolved.length} unresolved import row${unresolved.length === 1 ? "" : "s"} before saving`,
-      );
-      return;
-    }
-    if (
-      !Number.isFinite(budgetMinor) ||
-      budgetMinor < 0 ||
-      holdings.some(
-        (holding) =>
-          !holding.ticker.trim() ||
-          !Number.isFinite(holding.quantity) ||
-          holding.quantity <= 0 ||
-          !Number.isFinite(holding.avgCost) ||
-          holding.avgCost <= 0,
-      )
-    ) {
+    if (!Number.isFinite(budgetMinor) || budgetMinor < 0) {
       setError("Check the budget and every holding before saving");
       return;
     }
@@ -308,15 +275,7 @@ export default function Portfolio() {
         riskProfile,
         buyBudgetMinor: Math.round(Number(budget) * 100),
         saleProceedsPolicy: salePolicy,
-        holdings: holdings.map(
-          ({ ticker, exchange, quantity, avgCost, sector }) => ({
-            ticker,
-            exchange,
-            quantity,
-            avgCost,
-            sector,
-          }),
-        ),
+        holdings: validStoredHoldings(holdings),
         expectedRevision: portfolio.revision,
       };
       const saveResponse = await fetch(`/api/portfolios/${portfolio.id}`, {
@@ -332,7 +291,6 @@ export default function Portfolio() {
 
       const updated = { ...portfolio, revision: saved.revision };
       setPortfolio(updated);
-      setChanged(false);
       if (reassess) {
         const analysisResponse = await fetch(
           `/api/portfolios/${portfolio.id}/analyze`,
@@ -353,6 +311,7 @@ export default function Portfolio() {
           "Could not reassess portfolio",
         );
         setAnalysis(result);
+        setChanged(false);
       }
     } catch (err) {
       setError(
@@ -578,9 +537,9 @@ export default function Portfolio() {
               )}
               {portfolio && (
                 <p className="mt-1 text-muted-foreground">
-                  Recommendations are separate and never modify these holdings.
-                  Saving changes holdings only; reassessment generates
-                  suggestions.
+                  Edit these holdings after any buy or sell. Save the updated
+                  holdings, then reassess to generate a completely refreshed
+                  recommendation table.
                 </p>
               )}
             </div>
@@ -759,8 +718,8 @@ export default function Portfolio() {
             </div>
             {changed && (
               <p className="text-sm text-amber-600">
-                Changed since last analysis. Reassess to refresh
-                recommendations.
+                Holdings changed. Save them, then reassess to replace the
+                recommendation table.
               </p>
             )}
             {error && <p className="text-sm text-destructive">{error}</p>}
@@ -771,7 +730,7 @@ export default function Portfolio() {
       {analysis && (
         <Card>
           <CardHeader>
-            <CardTitle>Rebalance preview</CardTitle>
+            <CardTitle>Current recommendations</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="grid sm:grid-cols-4 gap-3 text-sm">

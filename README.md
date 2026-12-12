@@ -74,11 +74,12 @@ Copy the example file:
 Copy-Item .env.example .env
 ```
 
-Update at least `PORT` and `DATABASE_URL` in `.env`:
+Update at least `PORT`, `DATABASE_URL`, and `PORTFOLIO_CODE_PEPPER` in `.env`:
 
 ```dotenv
 PORT=5000
 DATABASE_URL=postgresql://postgres:your-password@localhost:5432/quantstock
+PORTFOLIO_CODE_PEPPER=replace-with-a-long-random-secret
 ```
 
 The API server requires `PORT` and a valid `DATABASE_URL`. Frontend-only tooling
@@ -132,16 +133,17 @@ Open `http://localhost:3001`.
 
 ## Environment variables
 
-| Variable             | Required            | Default           | Purpose                                |
-| -------------------- | ------------------- | ----------------- | -------------------------------------- |
-| `PORT`               | API                 | `5000`            | Express API listen port                |
-| `DATABASE_URL`       | API/database routes | None              | PostgreSQL connection string           |
-| `BASE_PATH`          | No                  | `/`               | Vite application base path             |
-| `API_PORT`           | No                  | `5000`            | Frontend proxy target port             |
-| `VITE_ALLOWED_HOSTS` | No                  | Localhost hosts   | Additional Vite Host allowlist entries |
-| `CORS_ORIGINS`       | No                  | Localhost origins | Extra comma-separated API CORS origins |
-| `LOG_LEVEL`          | No                  | `info`            | Pino log level                         |
-| `NODE_ENV`           | No                  | `development`     | Node environment                       |
+| Variable                | Required            | Default           | Purpose                                             |
+| ----------------------- | ------------------- | ----------------- | --------------------------------------------------- |
+| `PORT`                  | API                 | `5000`            | Express API listen port                             |
+| `DATABASE_URL`          | API/database routes | None              | PostgreSQL connection string                        |
+| `PORTFOLIO_CODE_PEPPER` | Portfolio routes    | None              | Long random secret for portfolio code lookup hashes |
+| `BASE_PATH`             | No                  | `/`               | Vite application base path                          |
+| `API_PORT`              | No                  | `5000`            | Frontend proxy target port                          |
+| `VITE_ALLOWED_HOSTS`    | No                  | Localhost hosts   | Additional Vite Host allowlist entries              |
+| `CORS_ORIGINS`          | No                  | Localhost origins | Extra comma-separated API CORS origins              |
+| `LOG_LEVEL`             | No                  | `info`            | Pino log level                                      |
+| `NODE_ENV`              | No                  | `development`     | Node environment                                    |
 
 Never commit `.env` or real database credentials.
 
@@ -261,9 +263,14 @@ The repository includes a Vercel multi-service configuration:
 - `/api/*` is rewritten to the API service
 - `/rankings`, `/scoring-config`, and `/stocks/*` are rewritten to the frontend
 
-Configure `DATABASE_URL`, `PORT`, `CORS_ORIGINS`, and any required host/base
-path settings in the deployment environment. Local `.env` values are not
-automatically deployed.
+Configure `DATABASE_URL`, `PORTFOLIO_CODE_PEPPER`, `PORT`, `CORS_ORIGINS`, and
+any required host/base path settings in the deployment environment. Local
+`.env` values are not automatically deployed.
+
+`PORTFOLIO_CODE_PEPPER` must be stable across deployments. Changing or losing
+it makes existing portfolio codes inaccessible. For Vercel, add it in Project
+Settings -> Environment Variables for each environment (Development, Preview,
+and Production), then redeploy.
 
 ## Data and security notes
 
@@ -278,6 +285,8 @@ automatically deployed.
 
 - Missing native modules or startup failures: run `npm run reinstall`.
 - API will not start: confirm `PORT` and `DATABASE_URL` are set.
+- Portfolio routes reject requests: confirm `PORTFOLIO_CODE_PEPPER` is set to
+  the same stable secret in every deployed environment.
 - Frontend cannot reach `/api`: keep `API_PORT` equal to the API `PORT`.
 - Vite reports a blocked host: add the hostname to `VITE_ALLOWED_HOSTS`.
 - Browser blocks API responses: add the frontend origin to `CORS_ORIGINS`.

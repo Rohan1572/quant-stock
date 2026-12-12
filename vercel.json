@@ -1,5 +1,4 @@
 {
-  "$schema": "https://openapi.vercel.sh/vercel.json",
   "services": {
     "api-server": {
       "root": "artifacts/api-server",
@@ -45,6 +44,13 @@
     },
     {
       "source": "/stocks/(.*)",
+      "destination": {
+        "service": "quantstock",
+        "path": "/"
+      }
+    },
+    {
+      "source": "/portfolio",
       "destination": {
         "service": "quantstock",
         "path": "/"

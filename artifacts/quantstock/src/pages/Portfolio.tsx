@@ -106,7 +106,54 @@ export default function Portfolio() {
     setError("");
     try {
       const parsed = await parsePortfolioFile(file);
-      setHoldings(parsed);
+      const unresolved = parsed.filter(
+        (holding) => holding.error && !holding.isin?.startsWith("INF"),
+      );
+      if (unresolved.length > 0) {
+        const resolved = await Promise.all(
+          unresolved.map(async (holding) => {
+            const query = holding.sourceName?.trim() || holding.isin;
+            if (!query) return holding;
+            try {
+              const response = await fetch(
+                `/api/stocks/search?q=${encodeURIComponent(query)}&market=india`,
+              );
+              if (!response.ok) return holding;
+              const candidates = (await response.json()) as Array<{
+                ticker: string;
+                companyName: string;
+                exchange: string;
+              }>;
+              const source = query.toLowerCase().replace(/[^a-z0-9]/g, "");
+              const exact = candidates.find((candidate) =>
+                candidate.companyName
+                  .toLowerCase()
+                  .replace(/[^a-z0-9]/g, "")
+                  .includes(source.slice(0, 8)),
+              );
+              if (!exact) return holding;
+              return {
+                ...holding,
+                ticker: exact.ticker,
+                exchange: exact.exchange || "NSE",
+                error: undefined,
+              };
+            } catch {
+              return holding;
+            }
+          }),
+        );
+        const resolvedByRow = new Map(
+          resolved.map((holding) => [holding.rowNumber, holding]),
+        );
+        setHoldings(
+          parsed.map(
+            (holding) => resolvedByRow.get(holding.rowNumber) ?? holding,
+          ),
+        );
+      } else {
+        setHoldings(parsed);
+      }
       markChanged();
     } catch (err) {
       setError(
@@ -124,6 +171,13 @@ export default function Portfolio() {
     }
     if (!holdings.length) {
       setError("Upload or enter at least one holding");
+      return;
+    }
+    const unresolved = holdings.filter((holding) => holding.error);
+    if (unresolved.length > 0) {
+      setError(
+        `Fix or remove ${unresolved.length} unresolved import row${unresolved.length === 1 ? "" : "s"} before saving`,
+      );
       return;
     }
     if (
@@ -229,6 +283,13 @@ export default function Portfolio() {
   async function saveAndMaybeReassess(reassess: boolean) {
     if (!portfolio) return;
     const budgetMinor = Math.round(Number(budget) * 100);
+    const unresolved = holdings.filter((holding) => holding.error);
+    if (unresolved.length > 0) {
+      setError(
+        `Fix or remove ${unresolved.length} unresolved import row${unresolved.length === 1 ? "" : "s"} before saving`,
+      );
+      return;
+    }
     if (
       !Number.isFinite(budgetMinor) ||
       budgetMinor < 0 ||
@@ -349,6 +410,8 @@ export default function Portfolio() {
           ? {
               ...holding,
               [field]: field === "ticker" ? value.toUpperCase() : Number(value),
+              error:
+                field === "ticker" && value.trim() ? undefined : holding.error,
             }
           : holding,
       ),
@@ -511,6 +574,7 @@ export default function Portfolio() {
                   <TableHead>Ticker</TableHead>
                   <TableHead>Shares</TableHead>
                   <TableHead>Average cost</TableHead>
+                  <TableHead>Import status</TableHead>
                   <TableHead />
                 </TableRow>
               </TableHeader>
@@ -544,6 +608,17 @@ export default function Portfolio() {
                           updateHolding(index, "avgCost", event.target.value)
                         }
                       />
+                    </TableCell>
+                    <TableCell>
+                      {holding.error ? (
+                        <span className="text-xs text-destructive">
+                          {holding.error}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">
+                          Ready
+                        </span>
+                      )}
                     </TableCell>
                     <TableCell>
                       <Button

@@ -54,12 +54,19 @@ async function batch<T, R>(
   batchSize: number,
   task: (item: T) => Promise<R>,
 ): Promise<R[]> {
-  const results: R[] = [];
-  for (let index = 0; index < items.length; index += batchSize) {
-    const batchItems = items.slice(index, index + batchSize);
-    results.push(...(await Promise.all(batchItems.map(task))));
-  }
-  return results;
+  const chunks = Array.from(
+    { length: Math.ceil(items.length / batchSize) },
+    (_, chunkIndex) =>
+      items.slice(chunkIndex * batchSize, (chunkIndex + 1) * batchSize),
+  );
+  const batches = await chunks.reduce(
+    (previous, chunk) =>
+      previous.then(async (results) =>
+        results.concat(await Promise.all(chunk.map(task))),
+      ),
+    Promise.resolve([] as R[]),
+  );
+  return batches;
 }
 
 // eslint-disable-next-line sonarjs/cognitive-complexity -- Explicit orchestration over the sell, concentration, ranking, and buy phases.

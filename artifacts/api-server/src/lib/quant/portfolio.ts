@@ -49,6 +49,19 @@ function roundMoney(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+async function batch<T, R>(
+  items: T[],
+  batchSize: number,
+  task: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = [];
+  for (let index = 0; index < items.length; index += batchSize) {
+    const batchItems = items.slice(index, index + batchSize);
+    results.push(...(await Promise.all(batchItems.map(task))));
+  }
+  return results;
+}
+
 // eslint-disable-next-line sonarjs/cognitive-complexity -- Explicit orchestration over the sell, concentration, ranking, and buy phases.
 export async function analyzePortfolio(input: {
   market: Market;
@@ -71,12 +84,16 @@ export async function analyzePortfolio(input: {
     value: number;
   }> = [];
 
-  const holdingProfiles = await Promise.all(
-    input.holdings.map(async (holding) => ({
-      holding,
-      profileData: await getProfile(holding.ticker, input.market),
-    })),
-  );
+  const holdingProfiles = await batch(input.holdings, 5, async (holding) => {
+    try {
+      return {
+        holding,
+        profileData: await getProfile(holding.ticker, input.market),
+      };
+    } catch {
+      return { holding, profileData: null };
+    }
+  });
   for (const { holding, profileData } of holdingProfiles) {
     const price = profileData?.price;
     if (!price || price <= 0) {
@@ -99,18 +116,16 @@ export async function analyzePortfolio(input: {
   const openingValue = stockValue + freshCashBudget;
   let saleProceeds = 0;
 
-  const positionScores = await Promise.all(
-    positions.map(async (position) => {
-      try {
-        return {
-          position,
-          score: await getScore(position.ticker, input.market),
-        };
-      } catch {
-        return { position, score: null };
-      }
-    }),
-  );
+  const positionScores = await batch(positions, 5, async (position) => {
+    try {
+      return {
+        position,
+        score: await getScore(position.ticker, input.market),
+      };
+    } catch {
+      return { position, score: null };
+    }
+  });
   for (const { position, score } of positionScores) {
     if (!score) {
       warnings.push(
@@ -229,33 +244,35 @@ export async function analyzePortfolio(input: {
     confidence: number;
   }> = [];
 
-  const candidateResults = await Promise.all(
+  const candidateResults = await batch(
     watchlist
       .filter((entry) => !existingTickers.has(entry.ticker))
-      .map(async (entry) => {
-        try {
-          const [score, profileData] = await Promise.all([
-            getScore(entry.ticker, input.market),
-            getProfile(entry.ticker, input.market),
-          ]);
-          if (
-            !profileData?.price ||
-            profileData.price <= 0 ||
-            score.confidence < 50 ||
-            score.dataCoverage < 0.5
-          )
-            return null;
-          return {
-            ticker: entry.ticker,
-            price: profileData.price,
-            sector: profileData.sector,
-            score: score.adjustedScore,
-            confidence: score.confidence,
-          };
-        } catch {
-          return { unavailableTicker: entry.ticker };
-        }
-      }),
+      .slice(0, 25),
+    5,
+    async (entry) => {
+      try {
+        const [score, profileData] = await Promise.all([
+          getScore(entry.ticker, input.market),
+          getProfile(entry.ticker, input.market),
+        ]);
+        if (
+          !profileData?.price ||
+          profileData.price <= 0 ||
+          score.confidence < 50 ||
+          score.dataCoverage < 0.5
+        )
+          return null;
+        return {
+          ticker: entry.ticker,
+          price: profileData.price,
+          sector: profileData.sector,
+          score: score.adjustedScore,
+          confidence: score.confidence,
+        };
+      } catch {
+        return { unavailableTicker: entry.ticker };
+      }
+    },
   );
   for (const candidate of candidateResults) {
     if (!candidate) continue;

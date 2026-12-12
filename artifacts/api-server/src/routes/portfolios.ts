@@ -15,6 +15,7 @@ import {
   type SalePolicy,
 } from "../lib/quant/portfolio";
 import { isWeakPortfolioCode } from "../lib/quant/portfolioRules";
+import { logger } from "../lib/logger";
 
 const scryptAsync = promisify(scrypt);
 const router: IRouter = Router();
@@ -284,46 +285,63 @@ router.post("/portfolios/:id/analyze", async (req, res): Promise<void> => {
   const buyBudgetMinor = parsed.data.buyBudgetMinor ?? row.buyBudgetMinor;
   const saleProceedsPolicy = (parsed.data.saleProceedsPolicy ??
     row.saleProceedsPolicy) as SalePolicy;
-  const analysis = await analyzePortfolio({
-    market: row.market as "india" | "us",
-    currency: row.currency as "INR" | "USD",
-    riskProfile,
-    freshCashBudgetMinor: buyBudgetMinor,
-    saleProceedsPolicy,
-    holdings: row.holdings as PortfolioHolding[],
-  });
-  await db.transaction(async (tx) => {
-    await tx
-      .update(portfoliosTable)
-      .set({ lastAnalyzedRevision: row.revision })
-      .where(
-        and(
-          eq(portfoliosTable.id, id),
-          eq(portfoliosTable.revision, row.revision),
-        ),
-      );
-    await tx
-      .insert(portfolioAnalysesTable)
-      .values({
-        portfolioId: id,
-        revision: row.revision,
-        fingerprint: analysis.analysisFingerprint,
-        rulesVersion: analysis.rulesVersion,
-        result: analysis,
-      })
-      .onConflictDoUpdate({
-        target: [
-          portfolioAnalysesTable.portfolioId,
-          portfolioAnalysesTable.revision,
-        ],
-        set: {
+  let analysis;
+  try {
+    analysis = await analyzePortfolio({
+      market: row.market as "india" | "us",
+      currency: row.currency as "INR" | "USD",
+      riskProfile,
+      freshCashBudgetMinor: buyBudgetMinor,
+      saleProceedsPolicy,
+      holdings: row.holdings as PortfolioHolding[],
+    });
+  } catch (err) {
+    logger.error(
+      { err, portfolioId: id, revision: row.revision },
+      "Portfolio analysis computation failed",
+    );
+    res.status(500).json({ error: "Portfolio analysis failed" });
+    return;
+  }
+  try {
+    await db.transaction(async (tx) => {
+      await tx
+        .update(portfoliosTable)
+        .set({ lastAnalyzedRevision: row.revision })
+        .where(
+          and(
+            eq(portfoliosTable.id, id),
+            eq(portfoliosTable.revision, row.revision),
+          ),
+        );
+      await tx
+        .insert(portfolioAnalysesTable)
+        .values({
+          portfolioId: id,
+          revision: row.revision,
           fingerprint: analysis.analysisFingerprint,
           rulesVersion: analysis.rulesVersion,
           result: analysis,
-          computedAt: new Date(),
-        },
-      });
-  });
+        })
+        .onConflictDoUpdate({
+          target: [
+            portfolioAnalysesTable.portfolioId,
+            portfolioAnalysesTable.revision,
+          ],
+          set: {
+            fingerprint: analysis.analysisFingerprint,
+            rulesVersion: analysis.rulesVersion,
+            result: analysis,
+            computedAt: new Date(),
+          },
+        });
+    });
+  } catch (err) {
+    logger.warn(
+      { err, portfolioId: id, revision: row.revision },
+      "Portfolio analysis persistence failed; returning computed result",
+    );
+  }
   res.json({ ...analysis, portfolioRevision: row.revision });
 });
 

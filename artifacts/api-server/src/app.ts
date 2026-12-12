@@ -33,7 +33,7 @@ app.use(
       // blocks the read and the request keeps its normal status.
       callback(null, !origin || allowedOrigins.has(origin));
     },
-    methods: ["GET", "POST", "OPTIONS"],
+    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
   }),
 );
 

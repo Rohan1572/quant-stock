@@ -9,6 +9,9 @@
     "serve": "vite preview --config vite.config.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
+  "dependencies": {
+    "read-excel-file": "9.3.26"
+  },
   "devDependencies": {
     "@hookform/resolvers": "3.10.0",
     "@radix-ui/react-label": "2.1.11",

@@ -1,0 +1,619 @@
+import { useRef, useState } from "react";
+import {
+  BriefcaseBusiness,
+  Download,
+  RefreshCw,
+  Save,
+  Trash2,
+  Upload,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { useMarket } from "@/contexts/MarketContext";
+import {
+  parsePortfolioFile,
+  type ParsedPortfolioHolding,
+} from "@/lib/portfolioParser";
+
+function downloadTemplate() {
+  const csv =
+    "ticker,quantity,average_cost,exchange,sector\nRELIANCE.NS,10,1200,NSE,Energy\n";
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = "quantstock-portfolio-template.csv";
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+interface PortfolioResponse {
+  id: number;
+  revision: number;
+  lastAnalyzedRevision?: number | null;
+  holdings: ParsedPortfolioHolding[];
+  riskProfile: "conservative" | "balanced" | "growth";
+  buyBudgetMinor: number;
+  saleProceedsPolicy: "fresh_cash_only" | "sale_proceeds_extra";
+  market: "india" | "us";
+  currency: "INR" | "USD";
+}
+
+export default function Portfolio() {
+  const { market } = useMarket();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [code, setCode] = useState("");
+  const [portfolio, setPortfolio] = useState<PortfolioResponse | null>(null);
+  const [holdings, setHoldings] = useState<ParsedPortfolioHolding[]>([]);
+  const [budget, setBudget] = useState("5000");
+  const [riskProfile, setRiskProfile] = useState<
+    "conservative" | "balanced" | "growth"
+  >("balanced");
+  const [salePolicy, setSalePolicy] = useState<
+    "fresh_cash_only" | "sale_proceeds_extra"
+  >("sale_proceeds_extra");
+  const [analysis, setAnalysis] = useState<Record<string, unknown> | null>(
+    null,
+  );
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [changed, setChanged] = useState(false);
+
+  function markChanged() {
+    setChanged(true);
+    setAnalysis(null);
+  }
+
+  async function uploadFile(file: File) {
+    setLoading(true);
+    setError("");
+    try {
+      const parsed = await parsePortfolioFile(file);
+      setHoldings(parsed);
+      markChanged();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not read portfolio file",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function createPortfolio() {
+    if (!/^\d{10}$/.test(code)) {
+      setError("Enter exactly 10 digits");
+      return;
+    }
+    if (!holdings.length) {
+      setError("Upload or enter at least one holding");
+      return;
+    }
+    setLoading(true);
+    setError("");
+    try {
+      const response = await fetch("/api/portfolios", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code,
+          market,
+          currency: market === "india" ? "INR" : "USD",
+          riskProfile,
+          buyBudgetMinor: Math.round(Number(budget) * 100),
+          saleProceedsPolicy: salePolicy,
+          holdings: holdings.map(
+            ({ ticker, exchange, quantity, avgCost, sector }) => ({
+              ticker,
+              exchange,
+              quantity,
+              avgCost,
+              sector,
+            }),
+          ),
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok)
+        throw new Error(data.error ?? "Could not create portfolio");
+      setPortfolio({
+        id: data.id,
+        revision: data.revision,
+        holdings,
+        riskProfile,
+        buyBudgetMinor: Math.round(Number(budget) * 100),
+        saleProceedsPolicy: salePolicy,
+        market,
+        currency: market === "india" ? "INR" : "USD",
+      });
+      setChanged(false);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not create portfolio",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function accessPortfolio() {
+    setLoading(true);
+    setError("");
+    try {
+      const response = await fetch("/api/portfolios/access", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code }),
+      });
+      const data = await response.json();
+      if (!response.ok)
+        throw new Error(data.error ?? "Could not access portfolio");
+      setPortfolio(data);
+      setHoldings(data.holdings);
+      setBudget((data.buyBudgetMinor / 100).toString());
+      setRiskProfile(data.riskProfile);
+      setSalePolicy(data.saleProceedsPolicy);
+      setChanged(false);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not access portfolio",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function saveAndMaybeReassess(reassess: boolean) {
+    if (!portfolio) return;
+    setLoading(true);
+    setError("");
+    try {
+      const body = {
+        code,
+        market: portfolio.market,
+        currency: portfolio.currency,
+        riskProfile,
+        buyBudgetMinor: Math.round(Number(budget) * 100),
+        saleProceedsPolicy: salePolicy,
+        holdings: holdings.map(
+          ({ ticker, exchange, quantity, avgCost, sector }) => ({
+            ticker,
+            exchange,
+            quantity,
+            avgCost,
+            sector,
+          }),
+        ),
+        expectedRevision: portfolio.revision,
+      };
+      const saveResponse = await fetch(`/api/portfolios/${portfolio.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const saved = await saveResponse.json();
+      if (!saveResponse.ok)
+        throw new Error(saved.error ?? "Could not save portfolio");
+
+      const updated = { ...portfolio, revision: saved.revision };
+      setPortfolio(updated);
+      setChanged(false);
+      if (reassess) {
+        const analysisResponse = await fetch(
+          `/api/portfolios/${portfolio.id}/analyze`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              code,
+              expectedRevision: saved.revision,
+              riskProfile,
+              buyBudgetMinor: Math.round(Number(budget) * 100),
+              saleProceedsPolicy: salePolicy,
+            }),
+          },
+        );
+        const result = await analysisResponse.json();
+        if (!analysisResponse.ok)
+          throw new Error(result.error ?? "Could not reassess portfolio");
+        setAnalysis(result);
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not update portfolio",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function deleteHolding(index: number) {
+    setHoldings((current) => current.filter((_, i) => i !== index));
+    markChanged();
+  }
+
+  async function deletePortfolio() {
+    if (!portfolio) return;
+    if (!window.confirm("Delete this stored portfolio permanently?")) return;
+    setLoading(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/portfolios/${portfolio.id}`, {
+        method: "DELETE",
+        headers: { "X-Portfolio-Code": code },
+      });
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error ?? "Could not delete portfolio");
+      }
+      setPortfolio(null);
+      setHoldings([]);
+      setAnalysis(null);
+      setChanged(false);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not delete portfolio",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function updateHolding(
+    index: number,
+    field: "ticker" | "quantity" | "avgCost",
+    value: string,
+  ) {
+    setHoldings((current) =>
+      current.map((holding, i) =>
+        i === index
+          ? {
+              ...holding,
+              [field]: field === "ticker" ? value.toUpperCase() : Number(value),
+            }
+          : holding,
+      ),
+    );
+    markChanged();
+  }
+
+  function addHolding() {
+    setHoldings((current) => [
+      ...current,
+      {
+        ticker: "",
+        exchange: null,
+        quantity: 0,
+        avgCost: 0,
+        sector: null,
+        rowNumber: current.length + 1,
+      },
+    ]);
+    markChanged();
+  }
+
+  return (
+    <div className="container mx-auto p-4 md:p-8 space-y-6 max-w-6xl">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-3xl font-bold flex items-center gap-2">
+            <BriefcaseBusiness className="w-7 h-7" /> Portfolio
+          </h1>
+          <p className="text-muted-foreground">
+            Deterministic rules-based portfolio review. No AI or trade
+            execution.
+          </p>
+        </div>
+        <Button variant="outline" onClick={downloadTemplate}>
+          <Download className="w-4 h-4 mr-2" /> Template
+        </Button>
+      </div>
+
+      {!portfolio && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Open or create a portfolio</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid md:grid-cols-[1fr_auto] gap-3">
+              <div>
+                <Label htmlFor="code">10-digit portfolio code</Label>
+                <Input
+                  id="code"
+                  inputMode="numeric"
+                  maxLength={10}
+                  value={code}
+                  onChange={(event) =>
+                    setCode(event.target.value.replace(/\D/g, ""))
+                  }
+                  placeholder="Choose or enter 10 digits"
+                />
+              </div>
+              <Button
+                className="self-end"
+                onClick={accessPortfolio}
+                disabled={loading}
+              >
+                Open Portfolio
+              </Button>
+            </div>
+            <div className="border-t pt-4 space-y-3">
+              <Button
+                variant="outline"
+                onClick={() => fileRef.current?.click()}
+                disabled={loading}
+              >
+                <Upload className="w-4 h-4 mr-2" /> Upload CSV / XLSX
+              </Button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".csv,.xlsx"
+                className="hidden"
+                onChange={(event) =>
+                  event.target.files?.[0] &&
+                  void uploadFile(event.target.files[0])
+                }
+              />
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {(holdings.length > 0 || portfolio) && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Holdings</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid md:grid-cols-3 gap-3">
+              <div>
+                <Label htmlFor="budget">
+                  Fresh-cash maximum ({market === "india" ? "INR" : "USD"})
+                </Label>
+                <Input
+                  id="budget"
+                  type="number"
+                  min="0"
+                  value={budget}
+                  onChange={(event) => {
+                    setBudget(event.target.value);
+                    markChanged();
+                  }}
+                />
+              </div>
+              <div>
+                <Label htmlFor="risk">Risk profile</Label>
+                <select
+                  id="risk"
+                  className="flex h-10 w-full rounded-md border bg-background px-3"
+                  value={riskProfile}
+                  onChange={(event) => {
+                    setRiskProfile(event.target.value as typeof riskProfile);
+                    markChanged();
+                  }}
+                >
+                  <option value="conservative">Conservative</option>
+                  <option value="balanced">Balanced</option>
+                  <option value="growth">Growth</option>
+                </select>
+              </div>
+              <div>
+                <Label htmlFor="salePolicy">Sale proceeds</Label>
+                <select
+                  id="salePolicy"
+                  className="flex h-10 w-full rounded-md border bg-background px-3"
+                  value={salePolicy}
+                  onChange={(event) => {
+                    setSalePolicy(event.target.value as typeof salePolicy);
+                    markChanged();
+                  }}
+                >
+                  <option value="sale_proceeds_extra">
+                    Use modeled proceeds for replacement buys
+                  </option>
+                  <option value="fresh_cash_only">Fresh cash only</option>
+                </select>
+              </div>
+            </div>
+
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Ticker</TableHead>
+                  <TableHead>Shares</TableHead>
+                  <TableHead>Average cost</TableHead>
+                  <TableHead />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {holdings.map((holding, index) => (
+                  <TableRow key={`${holding.ticker}-${index}`}>
+                    <TableCell>
+                      <Input
+                        value={holding.ticker}
+                        onChange={(event) =>
+                          updateHolding(index, "ticker", event.target.value)
+                        }
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <Input
+                        type="number"
+                        min="0"
+                        value={holding.quantity}
+                        onChange={(event) =>
+                          updateHolding(index, "quantity", event.target.value)
+                        }
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <Input
+                        type="number"
+                        min="0"
+                        value={holding.avgCost}
+                        onChange={(event) =>
+                          updateHolding(index, "avgCost", event.target.value)
+                        }
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => deleteHolding(index)}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={addHolding}>
+                Add Stock
+              </Button>
+              {portfolio && (
+                <Button
+                  variant="destructive"
+                  onClick={() => void deletePortfolio()}
+                  disabled={loading}
+                >
+                  Delete Portfolio
+                </Button>
+              )}
+              {!portfolio ? (
+                <Button
+                  onClick={() => void createPortfolio()}
+                  disabled={loading}
+                >
+                  <Save className="w-4 h-4 mr-2" /> Create & Save Portfolio
+                </Button>
+              ) : (
+                <>
+                  <Button
+                    variant="outline"
+                    onClick={() => void saveAndMaybeReassess(false)}
+                    disabled={!changed || loading}
+                  >
+                    <Save className="w-4 h-4 mr-2" /> Save Only
+                  </Button>
+                  <Button
+                    onClick={() => void saveAndMaybeReassess(true)}
+                    disabled={loading}
+                  >
+                    <RefreshCw className="w-4 h-4 mr-2" /> Recalculate /
+                    Reassess
+                  </Button>
+                </>
+              )}
+            </div>
+            {changed && (
+              <p className="text-sm text-amber-600">
+                Changed since last analysis. Reassess to refresh
+                recommendations.
+              </p>
+            )}
+            {error && <p className="text-sm text-destructive">{error}</p>}
+          </CardContent>
+        </Card>
+      )}
+
+      {analysis && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Rebalance preview</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="grid sm:grid-cols-4 gap-3 text-sm">
+              <div>
+                <b>Fresh budget</b>
+                <div>
+                  {String(
+                    (analysis as { freshCashBudget: number }).freshCashBudget,
+                  )}
+                </div>
+              </div>
+              <div>
+                <b>Modeled proceeds</b>
+                <div>
+                  {String(
+                    (analysis as { modeledSaleProceeds: number })
+                      .modeledSaleProceeds,
+                  )}
+                </div>
+              </div>
+              <div>
+                <b>Purchase capacity</b>
+                <div>
+                  {String(
+                    (analysis as { purchaseCapacity: number }).purchaseCapacity,
+                  )}
+                </div>
+              </div>
+              <div>
+                <b>Remaining cash</b>
+                <div>
+                  {String(
+                    (analysis as { remainingCash: number }).remainingCash,
+                  )}
+                </div>
+              </div>
+            </div>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Ticker</TableHead>
+                  <TableHead>Side</TableHead>
+                  <TableHead>Quantity</TableHead>
+                  <TableHead>Value</TableHead>
+                  <TableHead>Reason</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {(
+                  (
+                    analysis as {
+                      actions: Array<{
+                        ticker: string;
+                        side: string;
+                        quantity: number;
+                        estimatedValue: number;
+                        rationale: string;
+                      }>;
+                    }
+                  ).actions ?? []
+                ).map((action, index) => (
+                  <TableRow key={`${action.ticker}-${index}`}>
+                    <TableCell className="font-mono">{action.ticker}</TableCell>
+                    <TableCell>{action.side}</TableCell>
+                    <TableCell>{action.quantity}</TableCell>
+                    <TableCell>{action.estimatedValue}</TableCell>
+                    <TableCell>{action.rationale}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            {((analysis as { warnings: string[] }).warnings ?? []).map(
+              (warning) => (
+                <p key={warning} className="text-xs text-muted-foreground">
+                  {warning}
+                </p>
+              ),
+            )}
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}

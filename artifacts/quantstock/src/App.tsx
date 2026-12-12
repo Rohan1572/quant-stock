@@ -10,6 +10,7 @@ import Home from "@/pages/Home";
 import StockScore from "@/pages/StockScore";
 import ScoringConfig from "@/pages/ScoringConfig";
 import Rankings from "@/pages/Rankings";
+import Portfolio from "@/pages/Portfolio";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -27,6 +28,7 @@ function Router() {
       <Switch>
         <Route path="/" component={Home} />
         <Route path="/rankings" component={Rankings} />
+        <Route path="/portfolio" component={Portfolio} />
         <Route path="/stocks/:ticker" component={StockScore} />
         <Route path="/scoring-config" component={ScoringConfig} />
         <Route component={NotFound} />

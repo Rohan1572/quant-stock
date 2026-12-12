@@ -1,0 +1,374 @@
+import { getProfile, getScore } from "./engine";
+import { getWatchlist } from "./watchlists";
+import type { Market } from "./market";
+import {
+  PORTFOLIO_PROFILES,
+  type RiskProfile,
+  type SalePolicy,
+} from "./portfolioRules";
+export type { RiskProfile, SalePolicy } from "./portfolioRules";
+
+export interface PortfolioHoldingInput {
+  ticker: string;
+  exchange?: string | null;
+  quantity: number;
+  avgCost: number;
+  sector?: string | null;
+}
+
+export interface PortfolioAction {
+  ticker: string;
+  side: "sell" | "buy" | "hold";
+  quantity: number;
+  estimatedValue: number;
+  currentWeight: number;
+  targetWeight: number;
+  reasonCodes: string[];
+  rationale: string;
+}
+
+export interface PortfolioAnalysis {
+  status: "complete" | "partial";
+  rulesVersion: "portfolio-rules-v1";
+  analysisFingerprint: string;
+  riskProfile: RiskProfile;
+  market: Market;
+  currency: "INR" | "USD";
+  openingValue: number;
+  freshCashBudget: number;
+  modeledSaleProceeds: number;
+  purchaseCapacity: number;
+  proposedFreshPurchases: number;
+  proposedProceedsPurchases: number;
+  remainingCash: number;
+  actions: PortfolioAction[];
+  warnings: string[];
+}
+
+export function roundMoney(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+// eslint-disable-next-line sonarjs/cognitive-complexity -- Explicit orchestration over the sell, concentration, ranking, and buy phases.
+export async function analyzePortfolio(input: {
+  market: Market;
+  currency: "INR" | "USD";
+  riskProfile: RiskProfile;
+  freshCashBudgetMinor: number;
+  saleProceedsPolicy: SalePolicy;
+  holdings: PortfolioHoldingInput[];
+}): Promise<PortfolioAnalysis> {
+  const profile = PORTFOLIO_PROFILES[input.riskProfile];
+  const freshCashBudget = input.freshCashBudgetMinor / 100;
+  const warnings: string[] = [];
+  const actions: PortfolioAction[] = [];
+  const positions: Array<{
+    ticker: string;
+    sector: string | null;
+    quantity: number;
+    avgCost: number;
+    price: number;
+    value: number;
+  }> = [];
+
+  const holdingProfiles = await Promise.all(
+    input.holdings.map(async (holding) => ({
+      holding,
+      profileData: await getProfile(holding.ticker, input.market),
+    })),
+  );
+  for (const { holding, profileData } of holdingProfiles) {
+    const price = profileData?.price;
+    if (!price || price <= 0) {
+      warnings.push(
+        `${holding.ticker}: stale or missing price; quantity actions blocked`,
+      );
+      continue;
+    }
+    positions.push({
+      ticker: holding.ticker.toUpperCase(),
+      sector: holding.sector ?? profileData.sector,
+      quantity: holding.quantity,
+      avgCost: holding.avgCost,
+      price,
+      value: holding.quantity * price,
+    });
+  }
+
+  const stockValue = positions.reduce((sum, p) => sum + p.value, 0);
+  const openingValue = stockValue + freshCashBudget;
+  let saleProceeds = 0;
+
+  const positionScores = await Promise.all(
+    positions.map(async (position) => {
+      try {
+        return {
+          position,
+          score: await getScore(position.ticker, input.market),
+        };
+      } catch {
+        return { position, score: null };
+      }
+    }),
+  );
+  for (const { position, score } of positionScores) {
+    if (!score) {
+      warnings.push(
+        `${position.ticker}: score unavailable; no sell recommendation`,
+      );
+      continue;
+    }
+
+    const weight = openingValue > 0 ? (position.value / openingValue) * 100 : 0;
+    const targetWeight = Math.min(profile.maxPosition, weight);
+
+    if (
+      score.adjustedScore < 30 &&
+      score.confidence >= 60 &&
+      score.dataCoverage >= 0.7
+    ) {
+      const quantity = Math.floor(position.quantity);
+      actions.push({
+        ticker: position.ticker,
+        side: "sell",
+        quantity,
+        estimatedValue: roundMoney(quantity * position.price),
+        currentWeight: roundMoney(weight),
+        targetWeight: 0,
+        reasonCodes: ["POOR_FUNDAMENTALS_CONFIRMED"],
+        rationale:
+          "Poor adjusted score with sufficient confidence and coverage; full exit modeled.",
+      });
+      saleProceeds += quantity * position.price;
+      continue;
+    }
+
+    if (weight > profile.maxPosition + 10) {
+      const targetValue = (profile.maxPosition / 100) * openingValue;
+      const quantity = Math.min(
+        position.quantity,
+        Math.max(
+          0,
+          Math.floor((position.value - targetValue) / position.price),
+        ),
+      );
+      if (quantity > 0) {
+        actions.push({
+          ticker: position.ticker,
+          side: "sell",
+          quantity,
+          estimatedValue: roundMoney(quantity * position.price),
+          currentWeight: roundMoney(weight),
+          targetWeight: profile.maxPosition,
+          reasonCodes: ["SEVERE_CONCENTRATION"],
+          rationale: "Position exceeds severe concentration threshold.",
+        });
+        saleProceeds += quantity * position.price;
+      }
+      continue;
+    }
+
+    const deviation = weight - targetWeight;
+    if (deviation > profile.band) {
+      const excessValue = ((deviation - profile.band) / 100) * openingValue;
+      const quantity = Math.min(
+        position.quantity,
+        Math.max(0, Math.floor(excessValue / position.price)),
+      );
+      if (quantity > 0) {
+        actions.push({
+          ticker: position.ticker,
+          side: "sell",
+          quantity,
+          estimatedValue: roundMoney(quantity * position.price),
+          currentWeight: roundMoney(weight),
+          targetWeight: roundMoney(targetWeight),
+          reasonCodes: ["OVERWEIGHT_NO_TRADE_BAND"],
+          rationale: "Position is outside the profile no-trade band.",
+        });
+        saleProceeds += quantity * position.price;
+      } else {
+        actions.push({
+          ticker: position.ticker,
+          side: "hold",
+          quantity: 0,
+          estimatedValue: 0,
+          currentWeight: roundMoney(weight),
+          targetWeight: roundMoney(targetWeight),
+          reasonCodes: ["NO_TRADE_THRESHOLD"],
+          rationale: "Whole-share rounding leaves no actionable trim.",
+        });
+      }
+    }
+  }
+
+  saleProceeds = roundMoney(saleProceeds);
+  const proceedsUsable =
+    input.saleProceedsPolicy === "sale_proceeds_extra" ? saleProceeds : 0;
+  const purchaseCapacity = roundMoney(
+    freshCashBudget + Math.max(proceedsUsable, 0),
+  );
+  const cashFloor = Math.max(
+    (profile.cashFloor / 100) * openingValue,
+    freshCashBudget * 0.05,
+  );
+  const spendableFresh = Math.max(
+    0,
+    Math.min(freshCashBudget * 0.95, freshCashBudget - cashFloor),
+  );
+  const spendableProceeds = Math.max(0, proceedsUsable * 0.95);
+
+  let allocated = 0;
+  const watchlist = getWatchlist(input.market).slice(0, 100);
+  const existingTickers = new Set(positions.map((p) => p.ticker));
+  const ranked: Array<{
+    ticker: string;
+    price: number;
+    sector: string | null;
+    score: number;
+    confidence: number;
+  }> = [];
+
+  const candidateResults = await Promise.all(
+    watchlist
+      .filter((entry) => !existingTickers.has(entry.ticker))
+      .map(async (entry) => {
+        try {
+          const [score, profileData] = await Promise.all([
+            getScore(entry.ticker, input.market),
+            getProfile(entry.ticker, input.market),
+          ]);
+          if (
+            !profileData?.price ||
+            profileData.price <= 0 ||
+            score.confidence < 50 ||
+            score.dataCoverage < 0.5
+          )
+            return null;
+          return {
+            ticker: entry.ticker,
+            price: profileData.price,
+            sector: profileData.sector,
+            score: score.adjustedScore,
+            confidence: score.confidence,
+          };
+        } catch {
+          return { unavailableTicker: entry.ticker };
+        }
+      }),
+  );
+  for (const candidate of candidateResults) {
+    if (!candidate) continue;
+    if ("unavailableTicker" in candidate) {
+      warnings.push(
+        `${candidate.unavailableTicker}: candidate data unavailable`,
+      );
+      continue;
+    }
+    ranked.push(candidate);
+  }
+
+  ranked.sort(
+    (a, b) =>
+      b.score - a.score ||
+      b.confidence - a.confidence ||
+      a.ticker.localeCompare(b.ticker),
+  );
+
+  const sectorWeights = new Map<string, number>();
+  for (const position of positions) {
+    sectorWeights.set(
+      position.sector ?? "Unknown",
+      (sectorWeights.get(position.sector ?? "Unknown") ?? 0) + position.value,
+    );
+  }
+
+  const targetCount = Math.min(
+    profile.midpoint,
+    ranked.length + positions.length,
+  );
+  for (const candidate of ranked) {
+    if (actions.filter((a) => a.side === "buy").length >= targetCount) break;
+    const maxGrossTurnover = (profile.maxTurnover / 100) * openingValue;
+    if (saleProceeds + allocated >= maxGrossTurnover) {
+      warnings.push(
+        "Profile gross-turnover limit reached; further buys remain unavailable.",
+      );
+      break;
+    }
+    const sector = candidate.sector ?? "Unknown";
+    const sectorValue = sectorWeights.get(sector) ?? 0;
+    const sectorWeight =
+      ((sectorValue + allocated) /
+        (openingValue + saleProceeds + freshCashBudget)) *
+      100;
+    if (sectorWeight >= profile.maxSector) continue;
+
+    const available = spendableFresh - allocated;
+    const proceedsAvailable = Math.max(0, spendableProceeds - allocated);
+    const affordable = available + proceedsAvailable;
+    const quantity = Math.floor(affordable / candidate.price);
+    if (quantity <= 0) continue;
+    const value = quantity * candidate.price;
+    if (value > affordable) continue;
+    if (value < profile.minTradeNotional) continue;
+    allocated += value;
+
+    actions.push({
+      ticker: candidate.ticker,
+      side: "buy",
+      quantity,
+      estimatedValue: roundMoney(value),
+      currentWeight: 0,
+      targetWeight: roundMoney(
+        Math.min(
+          profile.maxPosition,
+          (value / (openingValue + purchaseCapacity)) * 100,
+        ),
+      ),
+      reasonCodes: ["UNDERWEIGHT_CANDIDATE", "DETERMINISTIC_SCORE_RANK"],
+      rationale: "Eligible candidate ranked by adjusted score and confidence.",
+    });
+  }
+
+  const freshUsed = Math.min(allocated, spendableFresh);
+  const proceedsUsed = Math.max(0, allocated - freshUsed);
+  warnings.push(
+    "Estimated model values exclude taxes, fees, spread, slippage, settlement, and real-time liquidity.",
+  );
+
+  const fingerprintInput = [
+    input.market,
+    input.riskProfile,
+    input.freshCashBudgetMinor,
+    input.saleProceedsPolicy,
+    positions.map((p) => `${p.ticker}:${p.quantity}:${p.price}`).join("|"),
+  ].join(":");
+  const analysisFingerprint = Buffer.from(fingerprintInput)
+    .toString("base64url")
+    .slice(0, 64);
+
+  return {
+    status: warnings.some(
+      (w) => w.includes("unavailable") || w.includes("missing"),
+    )
+      ? "partial"
+      : "complete",
+    rulesVersion: "portfolio-rules-v1",
+    analysisFingerprint,
+    riskProfile: input.riskProfile,
+    market: input.market,
+    currency: input.currency,
+    openingValue: roundMoney(openingValue),
+    freshCashBudget: roundMoney(freshCashBudget),
+    modeledSaleProceeds: saleProceeds,
+    purchaseCapacity,
+    proposedFreshPurchases: roundMoney(freshUsed),
+    proposedProceedsPurchases: roundMoney(proceedsUsed),
+    remainingCash: roundMoney(
+      freshCashBudget - freshUsed + (proceedsUsable - proceedsUsed),
+    ),
+    actions,
+    warnings,
+  };
+}

@@ -108,54 +108,16 @@ export default function Portfolio() {
     setError("");
     try {
       const parsed = await parsePortfolioFile(file);
-      const unresolved = parsed.filter(
-        (holding) => holding.error && !holding.isin?.startsWith("INF"),
-      );
-      if (unresolved.length > 0) {
-        const resolved = await Promise.all(
-          unresolved.map(async (holding) => {
-            const query = holding.sourceName?.trim() || holding.isin;
-            if (!query) return holding;
-            try {
-              const response = await fetch(
-                `/api/stocks/search?q=${encodeURIComponent(query)}&market=india`,
-              );
-              if (!response.ok) return holding;
-              const candidates = (await response.json()) as Array<{
-                ticker: string;
-                companyName: string;
-                exchange: string;
-              }>;
-              const source = query.toLowerCase().replace(/[^a-z0-9]/g, "");
-              const exact = candidates.find((candidate) =>
-                candidate.companyName
-                  .toLowerCase()
-                  .replace(/[^a-z0-9]/g, "")
-                  .includes(source.slice(0, 8)),
-              );
-              if (!exact) return holding;
-              return {
-                ...holding,
-                ticker: exact.ticker,
-                exchange: exact.exchange || "NSE",
-                error: undefined,
-              };
-            } catch {
-              return holding;
-            }
-          }),
-        );
-        const resolvedByRow = new Map(
-          resolved.map((holding) => [holding.rowNumber, holding]),
-        );
-        setHoldings(
-          parsed.map(
-            (holding) => resolvedByRow.get(holding.rowNumber) ?? holding,
-          ),
-        );
-      } else {
+      if (portfolio) {
         setHoldings(parsed);
+        setChanged(true);
+        setAnalysis(null);
+        setError(
+          "Import parsed as a proposed replacement. Review all rows, then save to replace the stored holdings.",
+        );
+        return;
       }
+      setHoldings(parsed);
       markChanged();
     } catch (err) {
       setError(
@@ -242,6 +204,33 @@ export default function Portfolio() {
       });
       setCode(createCode);
       setChanged(false);
+      try {
+        const analysisResponse = await fetch(
+          `/api/portfolios/${data.id}/analyze`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              code: createCode,
+              expectedRevision: data.revision,
+              riskProfile,
+              buyBudgetMinor: Math.round(Number(budget) * 100),
+              saleProceedsPolicy: salePolicy,
+            }),
+          },
+        );
+        const result = await readApiResponse<Record<string, unknown>>(
+          analysisResponse,
+          "Portfolio saved, but reassessment failed",
+        );
+        setAnalysis(result);
+      } catch (analysisError) {
+        setError(
+          analysisError instanceof Error
+            ? analysisError.message
+            : "Portfolio saved, but reassessment failed",
+        );
+      }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not create portfolio",
@@ -409,16 +398,20 @@ export default function Portfolio() {
     value: string,
   ) {
     setHoldings((current) =>
-      current.map((holding, i) =>
-        i === index
-          ? {
-              ...holding,
-              [field]: field === "ticker" ? value.toUpperCase() : Number(value),
-              error:
-                field === "ticker" && value.trim() ? undefined : holding.error,
-            }
-          : holding,
-      ),
+      current.map((holding, i) => {
+        if (i !== index) return holding;
+        const updated = {
+          ...holding,
+          [field]: field === "ticker" ? value.toUpperCase() : Number(value),
+        };
+        let error: string | undefined;
+        if (!updated.ticker.trim()) error = "Ticker is required";
+        if (!Number.isFinite(updated.quantity) || updated.quantity <= 0)
+          error = error ?? "Quantity must be positive";
+        if (!Number.isFinite(updated.avgCost) || updated.avgCost <= 0)
+          error = error ?? "Average cost must be positive";
+        return { ...updated, error };
+      }),
     );
     markChanged();
   }
@@ -567,6 +560,30 @@ export default function Portfolio() {
             <CardTitle>Holdings</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
+            <div className="rounded-lg border bg-secondary/30 p-3 text-sm">
+              <b>
+                {portfolio
+                  ? "User holdings — review, add, edit, or remove"
+                  : "Step 1: Review imported holdings"}
+              </b>
+              <p className="mt-1 text-muted-foreground">
+                Quantity and average cost come from your report. You may edit or
+                remove them; the model will only recommend buy/sell actions.
+              </p>
+              {!portfolio && (
+                <p className="mt-1 text-muted-foreground">
+                  Step 2: choose risk profile and budget, then click{" "}
+                  <b>Save &amp; Get Recommendations</b>.
+                </p>
+              )}
+              {portfolio && (
+                <p className="mt-1 text-muted-foreground">
+                  Recommendations are separate and never modify these holdings.
+                  Saving changes holdings only; reassessment generates
+                  suggestions.
+                </p>
+              )}
+            </div>
             {!portfolio && (
               <div className="rounded-lg border p-3">
                 <Label htmlFor="create-code-in-holdings">
@@ -719,7 +736,7 @@ export default function Portfolio() {
                   onClick={() => void createPortfolio()}
                   disabled={loading}
                 >
-                  <Save className="w-4 h-4 mr-2" /> Create & Save Portfolio
+                  <Save className="w-4 h-4 mr-2" /> Save & Get Recommendations
                 </Button>
               ) : (
                 <>
@@ -728,7 +745,7 @@ export default function Portfolio() {
                     onClick={() => void saveAndMaybeReassess(false)}
                     disabled={!changed || loading}
                   >
-                    <Save className="w-4 h-4 mr-2" /> Save Only
+                    <Save className="w-4 h-4 mr-2" /> Save Holdings
                   </Button>
                   <Button
                     onClick={() => void saveAndMaybeReassess(true)}

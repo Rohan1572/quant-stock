@@ -80,6 +80,8 @@ export default function Portfolio() {
   const { market } = useMarket();
   const fileRef = useRef<HTMLInputElement>(null);
   const [code, setCode] = useState("");
+  const [openCode, setOpenCode] = useState("");
+  const [createCode, setCreateCode] = useState("");
   const [portfolio, setPortfolio] = useState<PortfolioResponse | null>(null);
   const [holdings, setHoldings] = useState<ParsedPortfolioHolding[]>([]);
   const [budget, setBudget] = useState("5000");
@@ -165,7 +167,7 @@ export default function Portfolio() {
   }
 
   async function createPortfolio() {
-    if (!/^\d{10}$/.test(code)) {
+    if (!/^\d{10}$/.test(createCode)) {
       setError("Enter exactly 10 digits");
       return;
     }
@@ -207,7 +209,7 @@ export default function Portfolio() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          code,
+          code: createCode,
           market,
           currency: market === "india" ? "INR" : "USD",
           riskProfile,
@@ -238,6 +240,7 @@ export default function Portfolio() {
         market,
         currency: market === "india" ? "INR" : "USD",
       });
+      setCode(createCode);
       setChanged(false);
     } catch (err) {
       setError(
@@ -249,7 +252,7 @@ export default function Portfolio() {
   }
 
   async function accessPortfolio() {
-    if (!/^\d{10}$/.test(code)) {
+    if (!/^\d{10}$/.test(openCode)) {
       setError("Enter exactly 10 digits");
       return;
     }
@@ -259,7 +262,7 @@ export default function Portfolio() {
       const response = await fetch("/api/portfolios/access", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code }),
+        body: JSON.stringify({ code: openCode }),
       });
       const data = await readApiResponse<PortfolioResponse>(
         response,
@@ -270,6 +273,7 @@ export default function Portfolio() {
       setBudget((data.buyBudgetMinor / 100).toString());
       setRiskProfile(data.riskProfile);
       setSalePolicy(data.saleProceedsPolicy);
+      setCode(openCode);
       setChanged(false);
     } catch (err) {
       setError(
@@ -451,42 +455,91 @@ export default function Portfolio() {
         </Button>
       </div>
 
-      {!portfolio && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Open or create a portfolio</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid md:grid-cols-[1fr_auto] gap-3">
-              <div>
-                <Label htmlFor="code">10-digit portfolio code</Label>
+      {!portfolio && holdings.length === 0 && (
+        <div className="grid gap-4 md:grid-cols-2">
+          <Card>
+            <CardHeader>
+              <CardTitle>Open an existing portfolio</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <p className="text-sm text-muted-foreground">
+                Enter the 10-digit code you used when creating the portfolio.
+              </p>
+              <div className="space-y-2">
+                <Label htmlFor="open-code">Portfolio code</Label>
                 <Input
-                  id="code"
+                  id="open-code"
                   inputMode="numeric"
                   maxLength={10}
-                  value={code}
+                  value={openCode}
                   onChange={(event) =>
-                    setCode(event.target.value.replace(/\D/g, ""))
+                    setOpenCode(event.target.value.replace(/\D/g, ""))
                   }
-                  placeholder="Choose or enter 10 digits"
+                  placeholder="Enter 10-digit code"
                 />
               </div>
               <Button
-                className="self-end"
+                className="w-full"
                 onClick={accessPortfolio}
                 disabled={loading}
               >
                 Open Portfolio
               </Button>
-            </div>
-            <div className="border-t pt-4 space-y-3">
-              <Button
-                variant="outline"
-                onClick={() => fileRef.current?.click()}
-                disabled={loading}
-              >
-                <Upload className="w-4 h-4 mr-2" /> Upload CSV / XLSX
-              </Button>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Create a new portfolio</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <p className="text-sm text-muted-foreground">
+                Choose a 10-digit code, then upload a broker report or start
+                manually.
+              </p>
+              <div className="space-y-2">
+                <Label htmlFor="create-code">Choose a 10-digit code</Label>
+                <Input
+                  id="create-code"
+                  inputMode="numeric"
+                  maxLength={10}
+                  value={createCode}
+                  onChange={(event) =>
+                    setCreateCode(event.target.value.replace(/\D/g, ""))
+                  }
+                  placeholder="Choose 10 digits"
+                />
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  className="flex-1"
+                  onClick={() => fileRef.current?.click()}
+                  disabled={loading}
+                >
+                  <Upload className="w-4 h-4 mr-2" /> Upload CSV / XLSX
+                </Button>
+                <Button
+                  variant="outline"
+                  className="flex-1"
+                  onClick={() => {
+                    setHoldings([
+                      {
+                        ticker: "",
+                        exchange: null,
+                        quantity: 0,
+                        avgCost: 0,
+                        sector: null,
+                        rowNumber: 1,
+                      },
+                    ]);
+                    markChanged();
+                  }}
+                  disabled={loading}
+                >
+                  Start manually
+                </Button>
+              </div>
               <input
                 ref={fileRef}
                 type="file"
@@ -497,18 +550,15 @@ export default function Portfolio() {
                   void uploadFile(event.target.files[0])
                 }
               />
-            </div>
-            {error && (
-              <p
-                role="alert"
-                aria-live="polite"
-                className="text-sm text-destructive"
-              >
-                {error}
-              </p>
-            )}
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {!portfolio && error && (
+        <p role="alert" aria-live="polite" className="text-sm text-destructive">
+          {error}
+        </p>
       )}
 
       {(holdings.length > 0 || portfolio) && (
@@ -517,6 +567,24 @@ export default function Portfolio() {
             <CardTitle>Holdings</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
+            {!portfolio && (
+              <div className="rounded-lg border p-3">
+                <Label htmlFor="create-code-in-holdings">
+                  Your new 10-digit portfolio code
+                </Label>
+                <Input
+                  id="create-code-in-holdings"
+                  inputMode="numeric"
+                  maxLength={10}
+                  value={createCode}
+                  onChange={(event) =>
+                    setCreateCode(event.target.value.replace(/\D/g, ""))
+                  }
+                  placeholder="Choose 10 digits"
+                  className="mt-2"
+                />
+              </div>
+            )}
             <div className="grid md:grid-cols-3 gap-3">
               <div>
                 <Label htmlFor="budget">

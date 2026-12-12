@@ -126,13 +126,63 @@ export default function Portfolio() {
     setError("");
     try {
       const parsed = await parsePortfolioFile(file);
+      const unmappedEquities = parsed.filter(
+        (holding) => !holding.ticker && !holding.isin?.startsWith("INF"),
+      );
+      const resolvedEquities = await Promise.all(
+        unmappedEquities.map(async (holding) => {
+          const query = holding.sourceName?.trim();
+          if (!query) return holding;
+          try {
+            const response = await fetch(
+              `/api/stocks/search?q=${encodeURIComponent(query)}&market=india`,
+            );
+            if (!response.ok) return holding;
+            const candidates = (await response.json()) as Array<{
+              ticker: string;
+              companyName: string;
+              exchange: string;
+            }>;
+            const normalize = (value: string) =>
+              value
+                .toLowerCase()
+                .replace(/[^a-z0-9]/g, "")
+                .replace(/limited$/, "")
+                .trim();
+            const sourceName = normalize(query);
+            const match = candidates.find((candidate) => {
+              const candidateName = normalize(candidate.companyName);
+              return (
+                candidateName === sourceName ||
+                candidateName.includes(sourceName) ||
+                sourceName.includes(candidateName)
+              );
+            });
+            if (!match) return holding;
+            return {
+              ...holding,
+              ticker: match.ticker,
+              exchange: match.exchange || "NSE",
+              error: undefined,
+            };
+          } catch {
+            return holding;
+          }
+        }),
+      );
+      const resolvedByRow = new Map(
+        resolvedEquities.map((holding) => [holding.rowNumber, holding]),
+      );
+      const withFallback = parsed.map(
+        (holding) => resolvedByRow.get(holding.rowNumber) ?? holding,
+      );
       if (portfolio) {
-        setHoldings(parsed);
+        setHoldings(withFallback);
         setChanged(true);
         setError("");
         return;
       }
-      setHoldings(parsed);
+      setHoldings(withFallback);
       markChanged();
     } catch (err) {
       setError(

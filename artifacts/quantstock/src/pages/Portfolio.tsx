@@ -440,6 +440,17 @@ export default function Portfolio() {
     markChanged();
   }
 
+  const analysisStatus = analysis?.status;
+  let analysisTitle = "Current recommendations";
+  if (analysisStatus === "blocked") {
+    analysisTitle = "Complete analysis blocked";
+  } else if (analysisStatus === "partial") {
+    analysisTitle = "Partial preview";
+  }
+  const blockedHoldingsLabel = Array.isArray(analysis?.blockedHoldings)
+    ? analysis.blockedHoldings.join(", ")
+    : "none";
+
   return (
     <div className="container mx-auto p-4 md:p-8 space-y-6 max-w-6xl">
       <div className="flex items-center justify-between">
@@ -780,7 +791,16 @@ export default function Portfolio() {
       {analysis && (
         <Card>
           <CardHeader>
-            <CardTitle>Current recommendations</CardTitle>
+            <CardTitle>{analysisTitle}</CardTitle>
+            {analysisStatus !== "complete" && (
+              <div aria-live="polite" className="mt-2 rounded-lg border border-amber-400 bg-amber-100 p-3 text-sm">
+                {analysisStatus === "partial"
+                  ? "Partial preview: recommendations are provisional; target weights and turnover may be incomplete."
+                  : "Complete analysis blocked: no buy or sell quantities are generated until all held tickers have usable price and score data."}{" "}
+                <br />
+                Excluded positions: {blockedHoldingsLabel}
+              </div>
+            )}
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="grid sm:grid-cols-4 gap-3 text-sm">

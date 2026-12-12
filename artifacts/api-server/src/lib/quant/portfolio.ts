@@ -27,8 +27,11 @@ interface PortfolioAction {
   rationale: string;
 }
 
+export type PortfolioAnalysisStatus = "complete" | "partial" | "blocked";
+
 export interface PortfolioAnalysis {
-  status: "complete" | "partial";
+  status: PortfolioAnalysisStatus;
+  blockedHoldings: string[];
   rulesVersion: "portfolio-rules-v1";
   analysisFingerprint: string;
   riskProfile: RiskProfile;
@@ -82,6 +85,8 @@ export async function analyzePortfolio(input: {
   const freshCashBudget = input.freshCashBudgetMinor / 100;
   const warnings: string[] = [];
   const actions: PortfolioAction[] = [];
+  const blockedHoldings: string[] = [];
+  const missingScoreHoldings: string[] = [];
   const positions: Array<{
     ticker: string;
     sector: string | null;
@@ -107,6 +112,7 @@ export async function analyzePortfolio(input: {
       warnings.push(
         `${holding.ticker}: stale or missing price; quantity actions blocked`,
       );
+      blockedHoldings.push(holding.ticker);
       continue;
     }
     positions.push({
@@ -121,6 +127,30 @@ export async function analyzePortfolio(input: {
 
   const stockValue = positions.reduce((sum, p) => sum + p.value, 0);
   const openingValue = stockValue + freshCashBudget;
+  if (blockedHoldings.length > 0) {
+    const freshCashBudgetValue = roundMoney(freshCashBudget);
+    return {
+      status: "blocked",
+      blockedHoldings,
+      rulesVersion: "portfolio-rules-v1",
+      analysisFingerprint: "blocked-missing-holding-data",
+      riskProfile: input.riskProfile,
+      market: input.market,
+      currency: input.currency,
+      openingValue: roundMoney(openingValue),
+      freshCashBudget: freshCashBudgetValue,
+      modeledSaleProceeds: 0,
+      purchaseCapacity: freshCashBudgetValue,
+      proposedFreshPurchases: 0,
+      proposedProceedsPurchases: 0,
+      remainingCash: freshCashBudgetValue,
+      actions: [],
+      warnings: [
+        ...warnings,
+        "Complete portfolio analysis blocked; no buy or sell quantities are generated until all held tickers have usable prices.",
+      ],
+    };
+  }
   let saleProceeds = 0;
 
   const positionScores = await batch(positions, 5, async (position) => {
@@ -138,6 +168,7 @@ export async function analyzePortfolio(input: {
       warnings.push(
         `${position.ticker}: score unavailable; no sell recommendation`,
       );
+      missingScoreHoldings.push(position.ticker);
       continue;
     }
 
@@ -372,12 +403,28 @@ export async function analyzePortfolio(input: {
     .toString("base64url")
     .slice(0, 64);
 
+  let status: PortfolioAnalysisStatus = "complete";
+  if (missingScoreHoldings.length > 0) {
+    status = "partial";
+    blockedHoldings.push(...missingScoreHoldings);
+    warnings.push(
+      `Partial preview: ${missingScoreHoldings.length} holding(s) without score data excluded from sell/buy quantities: ${missingScoreHoldings.join(", ")}. Recommendations are provisional; target weights and turnover may be incomplete.`,
+    );
+  }
+
+  const candidateWarnings = warnings.filter(
+    (w) => w.includes("candidate data unavailable"),
+  );
+  if (candidateWarnings.length > 0) {
+    if (status === "complete") status = "partial";
+    warnings.push(
+      "Partial preview: some candidate data unavailable; buy recommendations may be incomplete and provisional.",
+    );
+  }
+
   return {
-    status: warnings.some(
-      (w) => w.includes("unavailable") || w.includes("missing"),
-    )
-      ? "partial"
-      : "complete",
+    status,
+    blockedHoldings,
     rulesVersion: "portfolio-rules-v1",
     analysisFingerprint,
     riskProfile: input.riskProfile,

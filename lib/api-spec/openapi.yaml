@@ -1009,13 +1009,14 @@ components:
           proposedFreshPurchases,
           proposedProceedsPurchases,
           remainingCash,
+          blockedHoldings,
           actions,
           warnings,
         ]
       properties:
         status:
           type: string
-          enum: [complete, partial]
+          enum: [complete, partial, blocked]
         rulesVersion:
           type: string
         analysisFingerprint:
@@ -1043,6 +1044,10 @@ components:
           type: number
         remainingCash:
           type: number
+        blockedHoldings:
+          type: array
+          items:
+            type: string
         portfolioRevision:
           type: integer
         actions:

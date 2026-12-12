@@ -64,6 +64,14 @@ export interface ScoreExplanation {
   risks: string[];
 }
 
+export type ScoreSummaryBenchmarkSource = typeof ScoreSummaryBenchmarkSource[keyof typeof ScoreSummaryBenchmarkSource];
+
+
+export const ScoreSummaryBenchmarkSource = {
+  sector: 'sector',
+  market_default: 'market_default',
+} as const;
+
 /**
  * Screening rating based on the model score; not a trade recommendation
  */
@@ -114,6 +122,9 @@ export interface ScoreRange {
 
 export interface ScoreSummary {
   ticker: string;
+  scoringModelVersion?: string;
+  benchmarkVersion?: string;
+  benchmarkSource?: ScoreSummaryBenchmarkSource;
   overallScore: number;
   /** Screening rating based on the model score; not a trade recommendation */
   recommendation: ScoreSummaryRecommendation;
@@ -190,6 +201,14 @@ export interface DcfAssumptions {
   terminalYearGrowthRate?: number;
 }
 
+export type ScoreDetailsBenchmarkSource = typeof ScoreDetailsBenchmarkSource[keyof typeof ScoreDetailsBenchmarkSource];
+
+
+export const ScoreDetailsBenchmarkSource = {
+  sector: 'sector',
+  market_default: 'market_default',
+} as const;
+
 /**
  * Screening rating based on the model score; not a trade recommendation
  */
@@ -216,6 +235,9 @@ export const ScoreDetailsConfidenceLevel = {
 
 export interface ScoreDetails {
   ticker: string;
+  scoringModelVersion?: string;
+  benchmarkVersion?: string;
+  benchmarkSource?: ScoreDetailsBenchmarkSource;
   overallScore: number;
   /** Screening rating based on the model score; not a trade recommendation */
   recommendation: ScoreDetailsRecommendation;
@@ -251,6 +273,276 @@ export interface HistoryResponse {
   ticker: string;
   range: string;
   points: PricePoint[];
+}
+
+export interface PortfolioHolding {
+  ticker: string;
+  /** @nullable */
+  exchange?: string | null;
+  /** @exclusiveMinimum 0 */
+  quantity: number;
+  /** @exclusiveMinimum 0 */
+  avgCost: number;
+  /** @nullable */
+  sector?: string | null;
+}
+
+export type CreatePortfolioInputMarket = typeof CreatePortfolioInputMarket[keyof typeof CreatePortfolioInputMarket];
+
+
+export const CreatePortfolioInputMarket = {
+  india: 'india',
+  us: 'us',
+} as const;
+
+export type CreatePortfolioInputCurrency = typeof CreatePortfolioInputCurrency[keyof typeof CreatePortfolioInputCurrency];
+
+
+export const CreatePortfolioInputCurrency = {
+  INR: 'INR',
+  USD: 'USD',
+} as const;
+
+export type CreatePortfolioInputRiskProfile = typeof CreatePortfolioInputRiskProfile[keyof typeof CreatePortfolioInputRiskProfile];
+
+
+export const CreatePortfolioInputRiskProfile = {
+  conservative: 'conservative',
+  balanced: 'balanced',
+  growth: 'growth',
+} as const;
+
+export type CreatePortfolioInputSaleProceedsPolicy = typeof CreatePortfolioInputSaleProceedsPolicy[keyof typeof CreatePortfolioInputSaleProceedsPolicy];
+
+
+export const CreatePortfolioInputSaleProceedsPolicy = {
+  fresh_cash_only: 'fresh_cash_only',
+  sale_proceeds_extra: 'sale_proceeds_extra',
+} as const;
+
+export interface CreatePortfolioInput {
+  /** @pattern ^[0-9]{10}$ */
+  code: string;
+  market: CreatePortfolioInputMarket;
+  currency: CreatePortfolioInputCurrency;
+  riskProfile: CreatePortfolioInputRiskProfile;
+  /** @minimum 0 */
+  buyBudgetMinor: number;
+  saleProceedsPolicy: CreatePortfolioInputSaleProceedsPolicy;
+  /** @maxItems 500 */
+  holdings: PortfolioHolding[];
+}
+
+export interface PortfolioAccessInput {
+  /** @pattern ^[0-9]{10}$ */
+  code: string;
+}
+
+export type UpdatePortfolioInputMarket = typeof UpdatePortfolioInputMarket[keyof typeof UpdatePortfolioInputMarket];
+
+
+export const UpdatePortfolioInputMarket = {
+  india: 'india',
+  us: 'us',
+} as const;
+
+export type UpdatePortfolioInputCurrency = typeof UpdatePortfolioInputCurrency[keyof typeof UpdatePortfolioInputCurrency];
+
+
+export const UpdatePortfolioInputCurrency = {
+  INR: 'INR',
+  USD: 'USD',
+} as const;
+
+export type UpdatePortfolioInputRiskProfile = typeof UpdatePortfolioInputRiskProfile[keyof typeof UpdatePortfolioInputRiskProfile];
+
+
+export const UpdatePortfolioInputRiskProfile = {
+  conservative: 'conservative',
+  balanced: 'balanced',
+  growth: 'growth',
+} as const;
+
+export type UpdatePortfolioInputSaleProceedsPolicy = typeof UpdatePortfolioInputSaleProceedsPolicy[keyof typeof UpdatePortfolioInputSaleProceedsPolicy];
+
+
+export const UpdatePortfolioInputSaleProceedsPolicy = {
+  fresh_cash_only: 'fresh_cash_only',
+  sale_proceeds_extra: 'sale_proceeds_extra',
+} as const;
+
+export interface UpdatePortfolioInput {
+  /** @pattern ^[0-9]{10}$ */
+  code: string;
+  market: UpdatePortfolioInputMarket;
+  currency: UpdatePortfolioInputCurrency;
+  riskProfile: UpdatePortfolioInputRiskProfile;
+  /** @minimum 0 */
+  buyBudgetMinor: number;
+  saleProceedsPolicy: UpdatePortfolioInputSaleProceedsPolicy;
+  /** @maxItems 500 */
+  holdings: PortfolioHolding[];
+  /** @minimum 1 */
+  expectedRevision: number;
+}
+
+export interface PortfolioCreated {
+  id: number;
+  revision: number;
+  codeReminder?: string;
+}
+
+export interface PortfolioRevision {
+  id: number;
+  revision: number;
+  changedSinceLastAnalysis: boolean;
+}
+
+export type PortfolioMarket = typeof PortfolioMarket[keyof typeof PortfolioMarket];
+
+
+export const PortfolioMarket = {
+  india: 'india',
+  us: 'us',
+} as const;
+
+export type PortfolioCurrency = typeof PortfolioCurrency[keyof typeof PortfolioCurrency];
+
+
+export const PortfolioCurrency = {
+  INR: 'INR',
+  USD: 'USD',
+} as const;
+
+export type PortfolioRiskProfile = typeof PortfolioRiskProfile[keyof typeof PortfolioRiskProfile];
+
+
+export const PortfolioRiskProfile = {
+  conservative: 'conservative',
+  balanced: 'balanced',
+  growth: 'growth',
+} as const;
+
+export type PortfolioSaleProceedsPolicy = typeof PortfolioSaleProceedsPolicy[keyof typeof PortfolioSaleProceedsPolicy];
+
+
+export const PortfolioSaleProceedsPolicy = {
+  fresh_cash_only: 'fresh_cash_only',
+  sale_proceeds_extra: 'sale_proceeds_extra',
+} as const;
+
+export interface Portfolio {
+  id: number;
+  market: PortfolioMarket;
+  currency: PortfolioCurrency;
+  riskProfile: PortfolioRiskProfile;
+  buyBudgetMinor: number;
+  saleProceedsPolicy: PortfolioSaleProceedsPolicy;
+  holdings: PortfolioHolding[];
+  revision: number;
+  /** @nullable */
+  lastAnalyzedRevision?: number | null;
+}
+
+export type PortfolioAnalysisInputRiskProfile = typeof PortfolioAnalysisInputRiskProfile[keyof typeof PortfolioAnalysisInputRiskProfile];
+
+
+export const PortfolioAnalysisInputRiskProfile = {
+  conservative: 'conservative',
+  balanced: 'balanced',
+  growth: 'growth',
+} as const;
+
+export type PortfolioAnalysisInputSaleProceedsPolicy = typeof PortfolioAnalysisInputSaleProceedsPolicy[keyof typeof PortfolioAnalysisInputSaleProceedsPolicy];
+
+
+export const PortfolioAnalysisInputSaleProceedsPolicy = {
+  fresh_cash_only: 'fresh_cash_only',
+  sale_proceeds_extra: 'sale_proceeds_extra',
+} as const;
+
+export interface PortfolioAnalysisInput {
+  /** @pattern ^[0-9]{10}$ */
+  code?: string;
+  /** @minimum 1 */
+  expectedRevision?: number;
+  riskProfile?: PortfolioAnalysisInputRiskProfile;
+  /** @minimum 0 */
+  buyBudgetMinor?: number;
+  saleProceedsPolicy?: PortfolioAnalysisInputSaleProceedsPolicy;
+}
+
+export type PortfolioActionSide = typeof PortfolioActionSide[keyof typeof PortfolioActionSide];
+
+
+export const PortfolioActionSide = {
+  sell: 'sell',
+  buy: 'buy',
+  hold: 'hold',
+} as const;
+
+export interface PortfolioAction {
+  ticker: string;
+  side: PortfolioActionSide;
+  /** @minimum 0 */
+  quantity: number;
+  estimatedValue: number;
+  currentWeight: number;
+  targetWeight: number;
+  reasonCodes: string[];
+  rationale: string;
+}
+
+export type PortfolioAnalysisStatus = typeof PortfolioAnalysisStatus[keyof typeof PortfolioAnalysisStatus];
+
+
+export const PortfolioAnalysisStatus = {
+  complete: 'complete',
+  partial: 'partial',
+} as const;
+
+export type PortfolioAnalysisRiskProfile = typeof PortfolioAnalysisRiskProfile[keyof typeof PortfolioAnalysisRiskProfile];
+
+
+export const PortfolioAnalysisRiskProfile = {
+  conservative: 'conservative',
+  balanced: 'balanced',
+  growth: 'growth',
+} as const;
+
+export type PortfolioAnalysisMarket = typeof PortfolioAnalysisMarket[keyof typeof PortfolioAnalysisMarket];
+
+
+export const PortfolioAnalysisMarket = {
+  india: 'india',
+  us: 'us',
+} as const;
+
+export type PortfolioAnalysisCurrency = typeof PortfolioAnalysisCurrency[keyof typeof PortfolioAnalysisCurrency];
+
+
+export const PortfolioAnalysisCurrency = {
+  INR: 'INR',
+  USD: 'USD',
+} as const;
+
+export interface PortfolioAnalysis {
+  status: PortfolioAnalysisStatus;
+  rulesVersion: string;
+  analysisFingerprint: string;
+  riskProfile: PortfolioAnalysisRiskProfile;
+  market: PortfolioAnalysisMarket;
+  currency: PortfolioAnalysisCurrency;
+  openingValue: number;
+  freshCashBudget: number;
+  modeledSaleProceeds: number;
+  purchaseCapacity: number;
+  proposedFreshPurchases: number;
+  proposedProceedsPurchases: number;
+  remainingCash: number;
+  portfolioRevision?: number;
+  actions: PortfolioAction[];
+  warnings: string[];
 }
 
 export interface ScoringConfigInput {

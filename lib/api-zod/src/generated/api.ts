@@ -9,6 +9,192 @@ import * as zod from 'zod';
 
 
 /**
+ * @summary Create a stored portfolio using a user-chosen 10-digit code
+ */
+export const createPortfolioBodyCodeRegExp = new RegExp('^[0-9]{10}$');
+export const createPortfolioBodyBuyBudgetMinorMin = 0;
+
+export const createPortfolioBodyHoldingsItemQuantityExclusiveMin = 0;
+
+export const createPortfolioBodyHoldingsItemAvgCostExclusiveMin = 0;
+
+export const createPortfolioBodyHoldingsMax = 500;
+
+
+
+export const CreatePortfolioBody = zod.object({
+  "code": zod.string().regex(createPortfolioBodyCodeRegExp),
+  "market": zod.enum(['india', 'us']),
+  "currency": zod.enum(['INR', 'USD']),
+  "riskProfile": zod.enum(['conservative', 'balanced', 'growth']),
+  "buyBudgetMinor": zod.number().int().min(createPortfolioBodyBuyBudgetMinorMin),
+  "saleProceedsPolicy": zod.enum(['fresh_cash_only', 'sale_proceeds_extra']),
+  "holdings": zod.array(zod.object({
+  "ticker": zod.string(),
+  "exchange": zod.string().nullish(),
+  "quantity": zod.number().gt(createPortfolioBodyHoldingsItemQuantityExclusiveMin),
+  "avgCost": zod.number().gt(createPortfolioBodyHoldingsItemAvgCostExclusiveMin),
+  "sector": zod.string().nullish()
+})).max(createPortfolioBodyHoldingsMax)
+})
+
+export const CreatePortfolioResponse = zod.object({
+  "id": zod.number().int(),
+  "revision": zod.number().int(),
+  "codeReminder": zod.string().optional()
+})
+
+
+/**
+ * @summary Access a portfolio with its 10-digit code
+ */
+export const accessPortfolioBodyCodeRegExp = new RegExp('^[0-9]{10}$');
+
+
+export const AccessPortfolioBody = zod.object({
+  "code": zod.string().regex(accessPortfolioBodyCodeRegExp)
+})
+
+export const accessPortfolioResponseHoldingsItemQuantityExclusiveMin = 0;
+
+export const accessPortfolioResponseHoldingsItemAvgCostExclusiveMin = 0;
+
+
+
+export const AccessPortfolioResponse = zod.object({
+  "id": zod.number().int(),
+  "market": zod.enum(['india', 'us']),
+  "currency": zod.enum(['INR', 'USD']),
+  "riskProfile": zod.enum(['conservative', 'balanced', 'growth']),
+  "buyBudgetMinor": zod.number().int(),
+  "saleProceedsPolicy": zod.enum(['fresh_cash_only', 'sale_proceeds_extra']),
+  "holdings": zod.array(zod.object({
+  "ticker": zod.string(),
+  "exchange": zod.string().nullish(),
+  "quantity": zod.number().gt(accessPortfolioResponseHoldingsItemQuantityExclusiveMin),
+  "avgCost": zod.number().gt(accessPortfolioResponseHoldingsItemAvgCostExclusiveMin),
+  "sector": zod.string().nullish()
+})),
+  "revision": zod.number().int(),
+  "lastAnalyzedRevision": zod.number().int().nullish()
+})
+
+
+/**
+ * @summary Update a portfolio with revision protection
+ */
+export const UpdatePortfolioParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const updatePortfolioBodyCodeRegExp = new RegExp('^[0-9]{10}$');
+export const updatePortfolioBodyBuyBudgetMinorMin = 0;
+
+export const updatePortfolioBodyHoldingsItemQuantityExclusiveMin = 0;
+
+export const updatePortfolioBodyHoldingsItemAvgCostExclusiveMin = 0;
+
+export const updatePortfolioBodyHoldingsMax = 500;
+
+
+
+
+export const UpdatePortfolioBody = zod.object({
+  "code": zod.string().regex(updatePortfolioBodyCodeRegExp),
+  "market": zod.enum(['india', 'us']),
+  "currency": zod.enum(['INR', 'USD']),
+  "riskProfile": zod.enum(['conservative', 'balanced', 'growth']),
+  "buyBudgetMinor": zod.number().int().min(updatePortfolioBodyBuyBudgetMinorMin),
+  "saleProceedsPolicy": zod.enum(['fresh_cash_only', 'sale_proceeds_extra']),
+  "holdings": zod.array(zod.object({
+  "ticker": zod.string(),
+  "exchange": zod.string().nullish(),
+  "quantity": zod.number().gt(updatePortfolioBodyHoldingsItemQuantityExclusiveMin),
+  "avgCost": zod.number().gt(updatePortfolioBodyHoldingsItemAvgCostExclusiveMin),
+  "sector": zod.string().nullish()
+})).max(updatePortfolioBodyHoldingsMax),
+  "expectedRevision": zod.number().int().min(1)
+})
+
+export const UpdatePortfolioResponse = zod.object({
+  "id": zod.number().int(),
+  "revision": zod.number().int(),
+  "changedSinceLastAnalysis": zod.boolean()
+})
+
+
+/**
+ * @summary Delete a stored portfolio
+ */
+export const DeletePortfolioParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const deletePortfolioHeaderXPortfolioCodeRegExp = new RegExp('^[0-9]{10}$');
+
+
+export const DeletePortfolioHeader = zod.object({
+  "X-Portfolio-Code": zod.string().regex(deletePortfolioHeaderXPortfolioCodeRegExp)
+})
+
+export const DeletePortfolioResponse = zod.void()
+
+
+/**
+ * @summary Reassess a persisted portfolio using deterministic rules
+ */
+export const AnalyzePortfolioParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const analyzePortfolioBodyCodeRegExp = new RegExp('^[0-9]{10}$');
+
+export const analyzePortfolioBodyBuyBudgetMinorMin = 0;
+
+
+
+export const AnalyzePortfolioBody = zod.object({
+  "code": zod.string().regex(analyzePortfolioBodyCodeRegExp).optional(),
+  "expectedRevision": zod.number().int().min(1).optional(),
+  "riskProfile": zod.enum(['conservative', 'balanced', 'growth']).optional(),
+  "buyBudgetMinor": zod.number().int().min(analyzePortfolioBodyBuyBudgetMinorMin).optional(),
+  "saleProceedsPolicy": zod.enum(['fresh_cash_only', 'sale_proceeds_extra']).optional()
+})
+
+export const analyzePortfolioResponseActionsItemQuantityMin = 0;
+
+
+
+export const AnalyzePortfolioResponse = zod.object({
+  "status": zod.enum(['complete', 'partial']),
+  "rulesVersion": zod.string(),
+  "analysisFingerprint": zod.string(),
+  "riskProfile": zod.enum(['conservative', 'balanced', 'growth']),
+  "market": zod.enum(['india', 'us']),
+  "currency": zod.enum(['INR', 'USD']),
+  "openingValue": zod.number(),
+  "freshCashBudget": zod.number(),
+  "modeledSaleProceeds": zod.number(),
+  "purchaseCapacity": zod.number(),
+  "proposedFreshPurchases": zod.number(),
+  "proposedProceedsPurchases": zod.number(),
+  "remainingCash": zod.number(),
+  "portfolioRevision": zod.number().int().optional(),
+  "actions": zod.array(zod.object({
+  "ticker": zod.string(),
+  "side": zod.enum(['sell', 'buy', 'hold']),
+  "quantity": zod.number().int().min(analyzePortfolioResponseActionsItemQuantityMin),
+  "estimatedValue": zod.number(),
+  "currentWeight": zod.number(),
+  "targetWeight": zod.number(),
+  "reasonCodes": zod.array(zod.string()),
+  "rationale": zod.string()
+})),
+  "warnings": zod.array(zod.string())
+})
+
+
+/**
  * Returns server health status
  * @summary Health check
  */
@@ -127,6 +313,9 @@ export const GetStockScoreSummaryHeader = zod.object({
 
 export const GetStockScoreSummaryResponse = zod.object({
   "ticker": zod.string(),
+  "scoringModelVersion": zod.string().optional(),
+  "benchmarkVersion": zod.string().optional(),
+  "benchmarkSource": zod.enum(['sector', 'market_default']).optional(),
   "overallScore": zod.number(),
   "recommendation": zod.enum(['very_positive', 'positive', 'neutral', 'negative', 'very_negative', 'extremely_negative']).describe('Screening rating based on the model score; not a trade recommendation'),
   "confidence": zod.number(),
@@ -182,6 +371,9 @@ export const GetStockScoreDetailsHeader = zod.object({
 
 export const GetStockScoreDetailsResponse = zod.object({
   "ticker": zod.string(),
+  "scoringModelVersion": zod.string().optional(),
+  "benchmarkVersion": zod.string().optional(),
+  "benchmarkSource": zod.enum(['sector', 'market_default']).optional(),
   "overallScore": zod.number(),
   "recommendation": zod.enum(['very_positive', 'positive', 'neutral', 'negative', 'very_negative', 'extremely_negative']).describe('Screening rating based on the model score; not a trade recommendation'),
   "confidence": zod.number(),

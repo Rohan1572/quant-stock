@@ -25,10 +25,17 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  CreatePortfolioInput,
   ErrorResponse,
   HealthStatus,
   HistoryResponse,
   ListRankingsParams,
+  Portfolio,
+  PortfolioAccessInput,
+  PortfolioAnalysis,
+  PortfolioAnalysisInput,
+  PortfolioCreated,
+  PortfolioRevision,
   RankingsResponse,
   RefreshRankingsParams,
   RefreshRankingsResult,
@@ -38,7 +45,8 @@ import type {
   ScoringConfigInput,
   SearchStocksParams,
   Stock,
-  StockSearchResult
+  StockSearchResult,
+  UpdatePortfolioInput
 } from './api.schemas';
 
 import { customFetch } from '../custom-fetch';
@@ -69,6 +77,474 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export const getCreatePortfolioUrl = () => {
+
+
+
+
+  return `/api/portfolios`
+}
+
+/**
+ * @summary Create a stored portfolio using a user-chosen 10-digit code
+ */
+export const createPortfolio = async (createPortfolioInput: CreatePortfolioInput, options?: Parameters<typeof customFetch>[1]): Promise<PortfolioCreated> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<PortfolioCreated>(getCreatePortfolioUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createPortfolioInput)
+  }
+);}
+
+
+
+
+
+export const getCreatePortfolioMutationKey = () => ['createPortfolio'] as const;
+
+export const getCreatePortfolioMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPortfolio>>, TError,CreatePortfolioMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createPortfolio>>, TError,CreatePortfolioMutationVariables, TContext> => {
+
+const mutationKey = getCreatePortfolioMutationKey();
+const resolvedOptions = options ?? { mutation: { mutationKey } };
+const hasMutationKey =
+  resolvedOptions.mutation &&
+  'mutationKey' in resolvedOptions.mutation &&
+  resolvedOptions.mutation.mutationKey;
+const mutationOptionsAndRequest = hasMutationKey
+  ? resolvedOptions
+  : {
+      ...resolvedOptions,
+      mutation: { ...resolvedOptions.mutation, mutationKey },
+    };
+const { mutation: mutationOptions, request: requestOptions } =
+  mutationOptionsAndRequest;
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPortfolio>>, CreatePortfolioMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createPortfolio(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreatePortfolioMutationResult = NonNullable<Awaited<ReturnType<typeof createPortfolio>>>
+    export type CreatePortfolioMutationBody = BodyType<CreatePortfolioInput>
+    export type CreatePortfolioMutationError = ErrorType<unknown>
+    export type CreatePortfolioMutationVariables = {data: BodyType<CreatePortfolioInput>}
+
+    /**
+ * @summary Create a stored portfolio using a user-chosen 10-digit code
+ */
+export const useCreatePortfolio = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPortfolio>>, TError,CreatePortfolioMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createPortfolio>>,
+        TError,
+        CreatePortfolioMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreatePortfolioMutationOptions(options), queryClient);
+    }
+
+export const getAccessPortfolioUrl = () => {
+
+
+
+
+  return `/api/portfolios/access`
+}
+
+/**
+ * @summary Access a portfolio with its 10-digit code
+ */
+export const accessPortfolio = async (portfolioAccessInput: PortfolioAccessInput, options?: Parameters<typeof customFetch>[1]): Promise<Portfolio> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<Portfolio>(getAccessPortfolioUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(portfolioAccessInput)
+  }
+);}
+
+
+
+
+
+export const getAccessPortfolioMutationKey = () => ['accessPortfolio'] as const;
+
+export const getAccessPortfolioMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof accessPortfolio>>, TError,AccessPortfolioMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof accessPortfolio>>, TError,AccessPortfolioMutationVariables, TContext> => {
+
+const mutationKey = getAccessPortfolioMutationKey();
+const resolvedOptions = options ?? { mutation: { mutationKey } };
+const hasMutationKey =
+  resolvedOptions.mutation &&
+  'mutationKey' in resolvedOptions.mutation &&
+  resolvedOptions.mutation.mutationKey;
+const mutationOptionsAndRequest = hasMutationKey
+  ? resolvedOptions
+  : {
+      ...resolvedOptions,
+      mutation: { ...resolvedOptions.mutation, mutationKey },
+    };
+const { mutation: mutationOptions, request: requestOptions } =
+  mutationOptionsAndRequest;
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof accessPortfolio>>, AccessPortfolioMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  accessPortfolio(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AccessPortfolioMutationResult = NonNullable<Awaited<ReturnType<typeof accessPortfolio>>>
+    export type AccessPortfolioMutationBody = BodyType<PortfolioAccessInput>
+    export type AccessPortfolioMutationError = ErrorType<void>
+    export type AccessPortfolioMutationVariables = {data: BodyType<PortfolioAccessInput>}
+
+    /**
+ * @summary Access a portfolio with its 10-digit code
+ */
+export const useAccessPortfolio = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof accessPortfolio>>, TError,AccessPortfolioMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof accessPortfolio>>,
+        TError,
+        AccessPortfolioMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAccessPortfolioMutationOptions(options), queryClient);
+    }
+
+export const getUpdatePortfolioUrl = (id: number,) => {
+
+
+
+
+  return `/api/portfolios/${id}`
+}
+
+/**
+ * @summary Update a portfolio with revision protection
+ */
+export const updatePortfolio = async (id: number,
+    updatePortfolioInput: UpdatePortfolioInput, options?: Parameters<typeof customFetch>[1]): Promise<PortfolioRevision> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<PortfolioRevision>(getUpdatePortfolioUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(updatePortfolioInput)
+  }
+);}
+
+
+
+
+
+export const getUpdatePortfolioMutationKey = () => ['updatePortfolio'] as const;
+
+export const getUpdatePortfolioMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePortfolio>>, TError,UpdatePortfolioMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updatePortfolio>>, TError,UpdatePortfolioMutationVariables, TContext> => {
+
+const mutationKey = getUpdatePortfolioMutationKey();
+const resolvedOptions = options ?? { mutation: { mutationKey } };
+const hasMutationKey =
+  resolvedOptions.mutation &&
+  'mutationKey' in resolvedOptions.mutation &&
+  resolvedOptions.mutation.mutationKey;
+const mutationOptionsAndRequest = hasMutationKey
+  ? resolvedOptions
+  : {
+      ...resolvedOptions,
+      mutation: { ...resolvedOptions.mutation, mutationKey },
+    };
+const { mutation: mutationOptions, request: requestOptions } =
+  mutationOptionsAndRequest;
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updatePortfolio>>, UpdatePortfolioMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updatePortfolio(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdatePortfolioMutationResult = NonNullable<Awaited<ReturnType<typeof updatePortfolio>>>
+    export type UpdatePortfolioMutationBody = BodyType<UpdatePortfolioInput>
+    export type UpdatePortfolioMutationError = ErrorType<unknown>
+    export type UpdatePortfolioMutationVariables = {id: number;data: BodyType<UpdatePortfolioInput>}
+
+    /**
+ * @summary Update a portfolio with revision protection
+ */
+export const useUpdatePortfolio = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePortfolio>>, TError,UpdatePortfolioMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updatePortfolio>>,
+        TError,
+        UpdatePortfolioMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdatePortfolioMutationOptions(options), queryClient);
+    }
+
+export const getDeletePortfolioUrl = (id: number,) => {
+
+
+
+
+  return `/api/portfolios/${id}`
+}
+
+/**
+ * @summary Delete a stored portfolio
+ */
+export const deletePortfolio = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getDeletePortfolioUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeletePortfolioMutationKey = () => ['deletePortfolio'] as const;
+
+export const getDeletePortfolioMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deletePortfolio>>, TError,DeletePortfolioMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deletePortfolio>>, TError,DeletePortfolioMutationVariables, TContext> => {
+
+const mutationKey = getDeletePortfolioMutationKey();
+const resolvedOptions = options ?? { mutation: { mutationKey } };
+const hasMutationKey =
+  resolvedOptions.mutation &&
+  'mutationKey' in resolvedOptions.mutation &&
+  resolvedOptions.mutation.mutationKey;
+const mutationOptionsAndRequest = hasMutationKey
+  ? resolvedOptions
+  : {
+      ...resolvedOptions,
+      mutation: { ...resolvedOptions.mutation, mutationKey },
+    };
+const { mutation: mutationOptions, request: requestOptions } =
+  mutationOptionsAndRequest;
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deletePortfolio>>, DeletePortfolioMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  deletePortfolio(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeletePortfolioMutationResult = NonNullable<Awaited<ReturnType<typeof deletePortfolio>>>
+
+    export type DeletePortfolioMutationError = ErrorType<unknown>
+    export type DeletePortfolioMutationVariables = {id: number}
+
+    /**
+ * @summary Delete a stored portfolio
+ */
+export const useDeletePortfolio = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deletePortfolio>>, TError,DeletePortfolioMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deletePortfolio>>,
+        TError,
+        DeletePortfolioMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeletePortfolioMutationOptions(options), queryClient);
+    }
+
+export const getAnalyzePortfolioUrl = (id: number,) => {
+
+
+
+
+  return `/api/portfolios/${id}/analyze`
+}
+
+/**
+ * @summary Reassess a persisted portfolio using deterministic rules
+ */
+export const analyzePortfolio = async (id: number,
+    portfolioAnalysisInput?: PortfolioAnalysisInput, options?: Parameters<typeof customFetch>[1]): Promise<PortfolioAnalysis> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<PortfolioAnalysis>(getAnalyzePortfolioUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(portfolioAnalysisInput)
+  }
+);}
+
+
+
+
+
+export const getAnalyzePortfolioMutationKey = () => ['analyzePortfolio'] as const;
+
+export const getAnalyzePortfolioMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof analyzePortfolio>>, TError,AnalyzePortfolioMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof analyzePortfolio>>, TError,AnalyzePortfolioMutationVariables, TContext> => {
+
+const mutationKey = getAnalyzePortfolioMutationKey();
+const resolvedOptions = options ?? { mutation: { mutationKey } };
+const hasMutationKey =
+  resolvedOptions.mutation &&
+  'mutationKey' in resolvedOptions.mutation &&
+  resolvedOptions.mutation.mutationKey;
+const mutationOptionsAndRequest = hasMutationKey
+  ? resolvedOptions
+  : {
+      ...resolvedOptions,
+      mutation: { ...resolvedOptions.mutation, mutationKey },
+    };
+const { mutation: mutationOptions, request: requestOptions } =
+  mutationOptionsAndRequest;
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof analyzePortfolio>>, AnalyzePortfolioMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  analyzePortfolio(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AnalyzePortfolioMutationResult = NonNullable<Awaited<ReturnType<typeof analyzePortfolio>>>
+    export type AnalyzePortfolioMutationBody = BodyType<PortfolioAnalysisInput> | undefined
+    export type AnalyzePortfolioMutationError = ErrorType<unknown>
+    export type AnalyzePortfolioMutationVariables = {id: number;data?: BodyType<PortfolioAnalysisInput>}
+
+    /**
+ * @summary Reassess a persisted portfolio using deterministic rules
+ */
+export const useAnalyzePortfolio = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof analyzePortfolio>>, TError,AnalyzePortfolioMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof analyzePortfolio>>,
+        TError,
+        AnalyzePortfolioMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAnalyzePortfolioMutationOptions(options), queryClient);
+    }
 
 export const getGetHealthStatusUrl = () => {
 

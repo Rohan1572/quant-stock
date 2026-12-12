@@ -10,6 +10,7 @@ import type { CategoryScores } from './categoryScores';
 import type { ConfidenceBreakdown } from './confidenceBreakdown';
 import type { DcfAssumptions } from './dcfAssumptions';
 import type { Factor } from './factor';
+import type { ScoreDetailsBenchmarkSource } from './scoreDetailsBenchmarkSource';
 import type { ScoreDetailsConfidenceLevel } from './scoreDetailsConfidenceLevel';
 import type { ScoreDetailsRecommendation } from './scoreDetailsRecommendation';
 import type { ScoreExplanation } from './scoreExplanation';
@@ -17,6 +18,9 @@ import type { ScoreRange } from './scoreRange';
 
 export interface ScoreDetails {
   ticker: string;
+  scoringModelVersion?: string;
+  benchmarkVersion?: string;
+  benchmarkSource?: ScoreDetailsBenchmarkSource;
   overallScore: number;
   /** Screening rating based on the model score; not a trade recommendation */
   recommendation: ScoreDetailsRecommendation;

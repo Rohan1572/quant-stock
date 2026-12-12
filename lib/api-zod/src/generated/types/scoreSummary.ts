@@ -10,11 +10,15 @@ import type { ConfidenceBreakdown } from './confidenceBreakdown';
 import type { Factor } from './factor';
 import type { ScoreExplanation } from './scoreExplanation';
 import type { ScoreRange } from './scoreRange';
+import type { ScoreSummaryBenchmarkSource } from './scoreSummaryBenchmarkSource';
 import type { ScoreSummaryConfidenceLevel } from './scoreSummaryConfidenceLevel';
 import type { ScoreSummaryRecommendation } from './scoreSummaryRecommendation';
 
 export interface ScoreSummary {
   ticker: string;
+  scoringModelVersion?: string;
+  benchmarkVersion?: string;
+  benchmarkSource?: ScoreSummaryBenchmarkSource;
   overallScore: number;
   /** Screening rating based on the model score; not a trade recommendation */
   recommendation: ScoreSummaryRecommendation;

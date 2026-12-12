@@ -8,6 +8,8 @@ servers:
   - url: /api
     description: Base API path
 tags:
+  - name: portfolios
+    description: Portfolio persistence and deterministic reassessment
   - name: health
     description: Health operations
   - name: stocks
@@ -17,6 +19,114 @@ tags:
   - name: rankings
     description: Pre-computed top-stock rankings
 paths:
+  /portfolios:
+    post:
+      operationId: createPortfolio
+      tags: [portfolios]
+      summary: Create a stored portfolio using a user-chosen 10-digit code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePortfolioInput"
+      responses:
+        "201":
+          description: Portfolio created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortfolioCreated"
+
+  /portfolios/access:
+    post:
+      operationId: accessPortfolio
+      tags: [portfolios]
+      summary: Access a portfolio with its 10-digit code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PortfolioAccessInput"
+      responses:
+        "200":
+          description: Portfolio
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Portfolio"
+        "404":
+          description: Portfolio not found
+
+  /portfolios/{id}:
+    put:
+      operationId: updatePortfolio
+      tags: [portfolios]
+      summary: Update a portfolio with revision protection
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdatePortfolioInput"
+      responses:
+        "200":
+          description: Updated portfolio revision
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortfolioRevision"
+    delete:
+      operationId: deletePortfolio
+      tags: [portfolios]
+      summary: Delete a stored portfolio
+      parameters:
+        - name: X-Portfolio-Code
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: "^[0-9]{10}$"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Portfolio deleted
+
+  /portfolios/{id}/analyze:
+    post:
+      operationId: analyzePortfolio
+      tags: [portfolios]
+      summary: Reassess a persisted portfolio using deterministic rules
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PortfolioAnalysisInput"
+      responses:
+        "200":
+          description: Rules-based portfolio analysis
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortfolioAnalysis"
   /health:
     get:
       operationId: getHealthStatus
@@ -370,6 +480,13 @@ components:
       properties:
         ticker:
           type: string
+        scoringModelVersion:
+          type: string
+        benchmarkVersion:
+          type: string
+        benchmarkSource:
+          type: string
+          enum: [sector, market_default]
         overallScore:
           type: number
         recommendation:
@@ -571,6 +688,13 @@ components:
       properties:
         ticker:
           type: string
+        scoringModelVersion:
+          type: string
+        benchmarkVersion:
+          type: string
+        benchmarkSource:
+          type: string
+          enum: [sector, market_default]
         overallScore:
           type: number
         recommendation:
@@ -649,6 +773,286 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PricePoint"
+
+    PortfolioHolding:
+      type: object
+      required: [ticker, quantity, avgCost]
+      properties:
+        ticker:
+          type: string
+        exchange:
+          type: ["string", "null"]
+        quantity:
+          type: number
+          exclusiveMinimum: 0
+        avgCost:
+          type: number
+          exclusiveMinimum: 0
+        sector:
+          type: ["string", "null"]
+
+    CreatePortfolioInput:
+      type: object
+      required:
+        [
+          code,
+          market,
+          currency,
+          riskProfile,
+          buyBudgetMinor,
+          saleProceedsPolicy,
+          holdings,
+        ]
+      properties:
+        code:
+          type: string
+          pattern: "^[0-9]{10}$"
+        market:
+          type: string
+          enum: [india, us]
+        currency:
+          type: string
+          enum: [INR, USD]
+        riskProfile:
+          type: string
+          enum: [conservative, balanced, growth]
+        buyBudgetMinor:
+          type: integer
+          minimum: 0
+        saleProceedsPolicy:
+          type: string
+          enum: [fresh_cash_only, sale_proceeds_extra]
+        holdings:
+          type: array
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/PortfolioHolding"
+
+    PortfolioAccessInput:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          pattern: "^[0-9]{10}$"
+
+    UpdatePortfolioInput:
+      type: object
+      required:
+        [
+          code,
+          market,
+          currency,
+          riskProfile,
+          buyBudgetMinor,
+          saleProceedsPolicy,
+          holdings,
+          expectedRevision,
+        ]
+      properties:
+        code:
+          type: string
+          pattern: "^[0-9]{10}$"
+        market:
+          type: string
+          enum: [india, us]
+        currency:
+          type: string
+          enum: [INR, USD]
+        riskProfile:
+          type: string
+          enum: [conservative, balanced, growth]
+        buyBudgetMinor:
+          type: integer
+          minimum: 0
+        saleProceedsPolicy:
+          type: string
+          enum: [fresh_cash_only, sale_proceeds_extra]
+        holdings:
+          type: array
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/PortfolioHolding"
+        expectedRevision:
+          type: integer
+          minimum: 1
+
+    PortfolioCreated:
+      type: object
+      required: [id, revision]
+      properties:
+        id:
+          type: integer
+        revision:
+          type: integer
+        codeReminder:
+          type: string
+
+    PortfolioRevision:
+      type: object
+      required: [id, revision, changedSinceLastAnalysis]
+      properties:
+        id:
+          type: integer
+        revision:
+          type: integer
+        changedSinceLastAnalysis:
+          type: boolean
+
+    Portfolio:
+      type: object
+      required:
+        [
+          id,
+          market,
+          currency,
+          riskProfile,
+          buyBudgetMinor,
+          saleProceedsPolicy,
+          holdings,
+          revision,
+        ]
+      properties:
+        id:
+          type: integer
+        market:
+          type: string
+          enum: [india, us]
+        currency:
+          type: string
+          enum: [INR, USD]
+        riskProfile:
+          type: string
+          enum: [conservative, balanced, growth]
+        buyBudgetMinor:
+          type: integer
+        saleProceedsPolicy:
+          type: string
+          enum: [fresh_cash_only, sale_proceeds_extra]
+        holdings:
+          type: array
+          items:
+            $ref: "#/components/schemas/PortfolioHolding"
+        revision:
+          type: integer
+        lastAnalyzedRevision:
+          type: ["integer", "null"]
+
+    PortfolioAnalysisInput:
+      type: object
+      properties:
+        code:
+          type: string
+          pattern: "^[0-9]{10}$"
+        expectedRevision:
+          type: integer
+          minimum: 1
+        riskProfile:
+          type: string
+          enum: [conservative, balanced, growth]
+        buyBudgetMinor:
+          type: integer
+          minimum: 0
+        saleProceedsPolicy:
+          type: string
+          enum: [fresh_cash_only, sale_proceeds_extra]
+
+    PortfolioAction:
+      type: object
+      required:
+        [
+          ticker,
+          side,
+          quantity,
+          estimatedValue,
+          currentWeight,
+          targetWeight,
+          reasonCodes,
+          rationale,
+        ]
+      properties:
+        ticker:
+          type: string
+        side:
+          type: string
+          enum: [sell, buy, hold]
+        quantity:
+          type: integer
+          minimum: 0
+        estimatedValue:
+          type: number
+        currentWeight:
+          type: number
+        targetWeight:
+          type: number
+        reasonCodes:
+          type: array
+          items:
+            type: string
+        rationale:
+          type: string
+
+    PortfolioAnalysis:
+      type: object
+      required:
+        [
+          status,
+          rulesVersion,
+          analysisFingerprint,
+          riskProfile,
+          market,
+          currency,
+          openingValue,
+          freshCashBudget,
+          modeledSaleProceeds,
+          purchaseCapacity,
+          proposedFreshPurchases,
+          proposedProceedsPurchases,
+          remainingCash,
+          actions,
+          warnings,
+        ]
+      properties:
+        status:
+          type: string
+          enum: [complete, partial]
+        rulesVersion:
+          type: string
+        analysisFingerprint:
+          type: string
+        riskProfile:
+          type: string
+          enum: [conservative, balanced, growth]
+        market:
+          type: string
+          enum: [india, us]
+        currency:
+          type: string
+          enum: [INR, USD]
+        openingValue:
+          type: number
+        freshCashBudget:
+          type: number
+        modeledSaleProceeds:
+          type: number
+        purchaseCapacity:
+          type: number
+        proposedFreshPurchases:
+          type: number
+        proposedProceedsPurchases:
+          type: number
+        remainingCash:
+          type: number
+        portfolioRevision:
+          type: integer
+        actions:
+          type: array
+          items:
+            $ref: "#/components/schemas/PortfolioAction"
+        warnings:
+          type: array
+          items:
+            type: string
 
     ScoringConfigInput:
       type: object

@@ -48,6 +48,34 @@ interface PortfolioResponse {
   currency: "INR" | "USD";
 }
 
+async function readApiResponse<T>(
+  response: Response,
+  fallbackMessage: string,
+): Promise<T> {
+  const contentType = response.headers.get("content-type") ?? "";
+  let data: unknown = null;
+  if (contentType.includes("application/json")) {
+    try {
+      data = await response.json();
+    } catch {
+      throw new Error("The server returned invalid JSON");
+    }
+  }
+  if (!response.ok) {
+    const apiError =
+      typeof data === "object" &&
+      data !== null &&
+      "error" in data &&
+      typeof data.error === "string"
+        ? data.error
+        : fallbackMessage;
+    throw new Error(apiError);
+  }
+  if (response.status === 204) return undefined as T;
+  if (data === null) throw new Error("The server returned an empty response");
+  return data as T;
+}
+
 export default function Portfolio() {
   const { market } = useMarket();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -98,6 +126,26 @@ export default function Portfolio() {
       setError("Upload or enter at least one holding");
       return;
     }
+    if (
+      holdings.some(
+        (holding) =>
+          !holding.ticker.trim() ||
+          !Number.isFinite(holding.quantity) ||
+          holding.quantity <= 0 ||
+          !Number.isFinite(holding.avgCost) ||
+          holding.avgCost <= 0,
+      )
+    ) {
+      setError(
+        "Every holding needs a ticker, positive quantity, and positive average cost",
+      );
+      return;
+    }
+    const budgetMinor = Math.round(Number(budget) * 100);
+    if (!Number.isFinite(budgetMinor) || budgetMinor < 0) {
+      setError("Enter a valid fresh-cash budget");
+      return;
+    }
     setLoading(true);
     setError("");
     try {
@@ -122,9 +170,10 @@ export default function Portfolio() {
           ),
         }),
       });
-      const data = await response.json();
-      if (!response.ok)
-        throw new Error(data.error ?? "Could not create portfolio");
+      const data = await readApiResponse<{
+        id: number;
+        revision: number;
+      }>(response, "Could not create portfolio");
       setPortfolio({
         id: data.id,
         revision: data.revision,
@@ -154,9 +203,10 @@ export default function Portfolio() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code }),
       });
-      const data = await response.json();
-      if (!response.ok)
-        throw new Error(data.error ?? "Could not access portfolio");
+      const data = await readApiResponse<PortfolioResponse>(
+        response,
+        "Could not access portfolio",
+      );
       setPortfolio(data);
       setHoldings(data.holdings);
       setBudget((data.buyBudgetMinor / 100).toString());
@@ -174,6 +224,22 @@ export default function Portfolio() {
 
   async function saveAndMaybeReassess(reassess: boolean) {
     if (!portfolio) return;
+    const budgetMinor = Math.round(Number(budget) * 100);
+    if (
+      !Number.isFinite(budgetMinor) ||
+      budgetMinor < 0 ||
+      holdings.some(
+        (holding) =>
+          !holding.ticker.trim() ||
+          !Number.isFinite(holding.quantity) ||
+          holding.quantity <= 0 ||
+          !Number.isFinite(holding.avgCost) ||
+          holding.avgCost <= 0,
+      )
+    ) {
+      setError("Check the budget and every holding before saving");
+      return;
+    }
     setLoading(true);
     setError("");
     try {
@@ -200,9 +266,11 @@ export default function Portfolio() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      const saved = await saveResponse.json();
-      if (!saveResponse.ok)
-        throw new Error(saved.error ?? "Could not save portfolio");
+      const saved = await readApiResponse<{
+        id: number;
+        revision: number;
+        changedSinceLastAnalysis: boolean;
+      }>(saveResponse, "Could not save portfolio");
 
       const updated = { ...portfolio, revision: saved.revision };
       setPortfolio(updated);
@@ -222,9 +290,10 @@ export default function Portfolio() {
             }),
           },
         );
-        const result = await analysisResponse.json();
-        if (!analysisResponse.ok)
-          throw new Error(result.error ?? "Could not reassess portfolio");
+        const result = await readApiResponse<Record<string, unknown>>(
+          analysisResponse,
+          "Could not reassess portfolio",
+        );
         setAnalysis(result);
       }
     } catch (err) {
@@ -251,10 +320,7 @@ export default function Portfolio() {
         method: "DELETE",
         headers: { "X-Portfolio-Code": code },
       });
-      if (!response.ok) {
-        const data = await response.json();
-        throw new Error(data.error ?? "Could not delete portfolio");
-      }
+      await readApiResponse<void>(response, "Could not delete portfolio");
       setPortfolio(null);
       setHoldings([]);
       setAnalysis(null);

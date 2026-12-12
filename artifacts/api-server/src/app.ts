@@ -61,4 +61,39 @@ app.use(express.urlencoded({ extended: true }));
 
 app.use("/api", router);
 
+app.use((req, res): void => {
+  res.status(404).json({ error: `Route not found: ${req.method} ${req.path}` });
+});
+
+app.use(
+  (
+    err: unknown,
+    _req: express.Request,
+    res: express.Response,
+    next: express.NextFunction,
+  ): void => {
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+    const status =
+      typeof err === "object" &&
+      err !== null &&
+      "status" in err &&
+      typeof err.status === "number"
+        ? err.status
+        : 500;
+    let message = "Request failed";
+    if (status === 500) {
+      message = "Internal server error";
+    } else if (err instanceof Error) {
+      message = err.message;
+    }
+    if (status >= 500) {
+      logger.error({ err }, "Unhandled API error");
+    }
+    res.status(status).json({ error: message });
+  },
+);
+
 export default app;

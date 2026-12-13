@@ -12,4 +12,5 @@ export type PortfolioAnalysisStatus = typeof PortfolioAnalysisStatus[keyof typeo
 export const PortfolioAnalysisStatus = {
   complete: 'complete',
   partial: 'partial',
+  blocked: 'blocked',
 } as const;

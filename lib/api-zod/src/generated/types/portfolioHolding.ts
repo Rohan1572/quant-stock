@@ -16,4 +16,14 @@ export interface PortfolioHolding {
   avgCost: number;
   /** @nullable */
   sector?: string | null;
+  /**
+     * Securities identifier from the import file. When the stored ticker returns no price data, analysis re-resolves the Yahoo symbol by searching this ISIN.
+     * @nullable
+     */
+  isin?: string | null;
+  /**
+     * Company name from the import file (display/metadata only; not used for symbol lookup).
+     * @nullable
+     */
+  sourceName?: string | null;
 }

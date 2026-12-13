@@ -1,6 +1,9 @@
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
+import { Link } from "wouter";
 import {
   BriefcaseBusiness,
+  ChevronDown,
+  ChevronUp,
   Download,
   Minus,
   Plus,
@@ -9,10 +12,12 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Progress } from "@/components/ui/progress";
 import {
   Table,
   TableBody,
@@ -22,10 +27,212 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useMarket } from "@/contexts/MarketContext";
+import { formatCurrency } from "@/lib/formatCurrency";
 import {
   parsePortfolioFile,
   type ParsedPortfolioHolding,
 } from "@/lib/portfolioParser";
+
+/** Score evidence attached to an analysis action (see PortfolioAction in
+ * the OpenAPI spec). All fields optional: legacy analysis rows have none. */
+interface ActionEvidence {
+  adjustedScore?: number;
+  overallScore?: number;
+  confidence?: number;
+  dataCoverage?: number;
+  categoryScores?: Record<string, number>;
+  scoreRange?: { low: number; high: number };
+  price?: number;
+  avgCost?: number | null;
+  pnlPct?: number | null;
+  pnlValue?: number | null;
+  explanation?: { reasons: string[]; risks: string[] };
+  riskFlags?: string[];
+  topFactors?: Array<{ factor: string; direction: string; weight: number }>;
+}
+
+interface AnalysisAction extends ActionEvidence {
+  ticker: string;
+  side: string;
+  quantity: number;
+  estimatedValue: number;
+  currentWeight?: number;
+  targetWeight?: number;
+  reasonCodes?: string[];
+  rationale: string;
+}
+
+const CATEGORY_LABELS: Array<[string, string]> = [
+  ["valuation", "Valuation"],
+  ["financialHealth", "Financial health"],
+  ["profitability", "Profitability"],
+  ["growth", "Growth"],
+  ["risk", "Risk"],
+  ["momentum", "Momentum"],
+];
+
+/** Same thresholds as the score dial on the stock page (>=70 buy, <=40 sell). */
+function scoreTextClass(score: number): string {
+  if (score >= 70) return "text-buy";
+  if (score <= 40) return "text-sell";
+  return "text-hold";
+}
+
+function categoryBarClass(value: number): string {
+  if (value >= 70) return "bg-buy";
+  if (value <= 40) return "bg-sell";
+  return "bg-hold";
+}
+
+function formatSignedPct(value: number): string {
+  const sign = value > 0 ? "+" : "";
+  return `${sign}${value.toFixed(1)}%`;
+}
+
+function formatMoney(amount: number | undefined, currency: string): string {
+  if (amount == null || !Number.isFinite(amount)) return "—";
+  return formatCurrency(amount, currency);
+}
+
+function formatSignedMoney(
+  amount: number | null | undefined,
+  currency: string,
+): string {
+  if (amount == null || !Number.isFinite(amount)) return "—";
+  const formatted = formatCurrency(Math.abs(amount), currency);
+  if (amount > 0) return `+${formatted}`;
+  if (amount < 0) return `−${formatted}`;
+  return formatted;
+}
+
+/** Badge variant for an action side (buy/sell/hold), kept out of JSX. */
+function sideBadgeVariant(side: string): "buy" | "sell" | "hold" {
+  if (side === "buy") return "buy";
+  if (side === "sell") return "sell";
+  return "hold";
+}
+
+/** Expandable "why" detail for one recommendation row. */
+function ActionEvidenceDetail({
+  action,
+}: Readonly<{ action: AnalysisAction }>) {
+  const currency =
+    action.ticker.endsWith(".NS") || action.ticker.endsWith(".BO")
+      ? "INR"
+      : "USD";
+  const categories = CATEGORY_LABELS.filter(
+    ([key]) => typeof action.categoryScores?.[key] === "number",
+  );
+  const hasPnl =
+    typeof action.pnlPct === "number" && typeof action.price === "number";
+  const hasScore = typeof action.adjustedScore === "number";
+
+  return (
+    <div className="space-y-3 py-1 text-sm">
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        {hasScore && (
+          <span>
+            Adjusted score{" "}
+            <b className={scoreTextClass(action.adjustedScore as number)}>
+              {(action.adjustedScore as number).toFixed(1)}
+            </b>
+            {typeof action.overallScore === "number" &&
+              ` (raw ${action.overallScore.toFixed(1)})`}
+            {action.scoreRange &&
+              ` · indicative range ${Math.round(action.scoreRange.low)}–${Math.round(action.scoreRange.high)}`}
+          </span>
+        )}
+        {typeof action.confidence === "number" && (
+          <span>Confidence {Math.round(action.confidence)}%</span>
+        )}
+        {typeof action.dataCoverage === "number" && (
+          <span>Data coverage {Math.round(action.dataCoverage * 100)}%</span>
+        )}
+        {typeof action.price === "number" && (
+          <span>Price {formatMoney(action.price, currency)}</span>
+        )}
+        {hasPnl && (
+          <span>
+            Avg cost {formatMoney(action.avgCost ?? undefined, currency)} ·{" "}
+            <span
+              className={
+                (action.pnlPct as number) >= 0 ? "text-buy" : "text-sell"
+              }
+            >
+              {formatSignedPct(action.pnlPct as number)}
+            </span>{" "}
+            ({formatSignedMoney(action.pnlValue, currency)} on holding, before
+            charges/taxes)
+          </span>
+        )}
+        {typeof action.currentWeight === "number" &&
+          typeof action.targetWeight === "number" && (
+            <span>
+              Weight {action.currentWeight.toFixed(1)}% →{" "}
+              {action.targetWeight.toFixed(1)}%
+            </span>
+          )}
+        {action.reasonCodes && action.reasonCodes.length > 0 && (
+          <span className="font-mono">{action.reasonCodes.join(" · ")}</span>
+        )}
+      </div>
+
+      {categories.length > 0 && (
+        <div className="space-y-1.5">
+          {categories.map(([key, label]) => {
+            const value = action.categoryScores?.[key] as number;
+            return (
+              <div key={key} className="flex items-center gap-2">
+                <span className="w-36 shrink-0 text-xs text-muted-foreground">
+                  {label}
+                </span>
+                <Progress
+                  value={value}
+                  className="h-1.5 flex-1"
+                  indicatorColor={categoryBarClass(value)}
+                />
+                <span className="w-10 shrink-0 text-right font-mono text-xs">
+                  {value.toFixed(1)}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {action.explanation && (
+        <div className="space-y-1">
+          {[...action.explanation.reasons, ...action.explanation.risks].map(
+            (line) => (
+              <p key={line} className="text-xs text-muted-foreground">
+                {line}
+              </p>
+            ),
+          )}
+        </div>
+      )}
+
+      {action.riskFlags && action.riskFlags.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {action.riskFlags.map((flag) => (
+            <Badge key={flag} variant="outline" className="text-[11px]">
+              {flag}
+            </Badge>
+          ))}
+        </div>
+      )}
+
+      <p className="text-xs">
+        <Link
+          href={`/stocks/${encodeURIComponent(action.ticker)}`}
+          className="text-primary underline underline-offset-2"
+        >
+          View full score breakdown for {action.ticker} →
+        </Link>
+      </p>
+    </div>
+  );
+}
 
 function downloadTemplate() {
   const csv =
@@ -133,6 +340,9 @@ export default function Portfolio() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [changed, setChanged] = useState(false);
+  const [expandedActions, setExpandedActions] = useState<Set<string>>(
+    new Set(),
+  );
 
   function markChanged() {
     setChanged(true);
@@ -484,6 +694,21 @@ export default function Portfolio() {
       },
     ]);
     markChanged();
+  }
+
+  const analysisCurrency =
+    (analysis?.currency as string | undefined) ??
+    (market === "india" ? "INR" : "USD");
+  const analysisRulesVersion = analysis?.rulesVersion as string | undefined;
+
+  /** Toggle the evidence detail row for one action (keyed by ticker+side+idx). */
+  function toggleActionDetail(key: string) {
+    setExpandedActions((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
   }
 
   const analysisStatus = analysis?.status;
@@ -936,6 +1161,29 @@ export default function Portfolio() {
                 </div>
               </div>
             </div>
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              {analysisRulesVersion && (
+                <span>Rules: {analysisRulesVersion}</span>
+              )}
+              <span>
+                Cash context:{" "}
+                {formatMoney(
+                  (analysis as { freshCashBudget: number }).freshCashBudget,
+                  analysisCurrency,
+                )}{" "}
+                fresh ·{" "}
+                {formatMoney(
+                  (analysis as { modeledSaleProceeds: number })
+                    .modeledSaleProceeds,
+                  analysisCurrency,
+                )}{" "}
+                modeled proceeds
+              </span>
+              <span>
+                Click a row&apos;s Why? to see the score, category and P&amp;L
+                evidence behind each action.
+              </span>
+            </div>
             <Table>
               <TableHeader>
                 <TableRow>
@@ -943,14 +1191,17 @@ export default function Portfolio() {
                   <TableHead>Side</TableHead>
                   <TableHead>Quantity</TableHead>
                   <TableHead>Value</TableHead>
+                  <TableHead>Score</TableHead>
+                  <TableHead>P&amp;L vs cost</TableHead>
                   <TableHead>Reason</TableHead>
+                  <TableHead />
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {((analysis as { actions?: unknown[] }).actions ?? [])
                   .length === 0 || analysisStatus === "blocked" ? (
                   <TableRow>
-                    <TableCell colSpan={5} className="text-center py-6">
+                    <TableCell colSpan={8} className="text-center py-6">
                       {analysisStatus === "blocked"
                         ? "No recommendations — analysis blocked (see above)."
                         : "No buy, sell, or trim actions triggered under current rules. With ₹0 fresh cash, buys also need modeled sale proceeds — add fresh cash or reassess after scores move."}
@@ -960,26 +1211,211 @@ export default function Portfolio() {
                 {(
                   (
                     analysis as {
-                      actions: Array<{
-                        ticker: string;
-                        side: string;
-                        quantity: number;
-                        estimatedValue: number;
-                        rationale: string;
-                      }>;
+                      actions: AnalysisAction[];
                     }
                   ).actions ?? []
-                ).map((action, index) => (
-                  <TableRow key={`${action.ticker}-${index}`}>
-                    <TableCell className="font-mono">{action.ticker}</TableCell>
-                    <TableCell>{action.side}</TableCell>
-                    <TableCell>{action.quantity}</TableCell>
-                    <TableCell>{action.estimatedValue}</TableCell>
-                    <TableCell>{action.rationale}</TableCell>
-                  </TableRow>
-                ))}
+                ).map((action, index) => {
+                  const key = `${action.ticker}:${action.side}:${index}`;
+                  const isExpanded = expandedActions.has(key);
+                  const hasPnl =
+                    typeof action.pnlPct === "number" &&
+                    typeof action.price === "number";
+                  return (
+                    <Fragment key={key}>
+                      <TableRow>
+                        <TableCell className="font-mono">
+                          {action.ticker}
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={sideBadgeVariant(action.side)}>
+                            {action.side}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>{action.quantity}</TableCell>
+                        <TableCell>
+                          {formatMoney(action.estimatedValue, analysisCurrency)}
+                        </TableCell>
+                        <TableCell>
+                          {typeof action.adjustedScore === "number" ? (
+                            <span
+                              className={`font-mono font-bold ${scoreTextClass(action.adjustedScore)}`}
+                              title={
+                                typeof action.overallScore === "number"
+                                  ? `Adjusted ${action.adjustedScore.toFixed(1)} · raw ${action.overallScore.toFixed(1)} · confidence ${Math.round(action.confidence ?? 0)}% · coverage ${Math.round((action.dataCoverage ?? 0) * 100)}%`
+                                  : undefined
+                              }
+                            >
+                              {action.adjustedScore.toFixed(1)}
+                            </span>
+                          ) : (
+                            "—"
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          {hasPnl ? (
+                            <span
+                              className={
+                                (action.pnlPct as number) >= 0
+                                  ? "text-buy"
+                                  : "text-sell"
+                              }
+                            >
+                              {formatSignedPct(action.pnlPct as number)}
+                              <span className="block text-[11px] text-muted-foreground">
+                                {formatSignedMoney(
+                                  action.pnlValue,
+                                  analysisCurrency,
+                                )}
+                              </span>
+                            </span>
+                          ) : (
+                            "—"
+                          )}
+                        </TableCell>
+                        <TableCell>{action.rationale}</TableCell>
+                        <TableCell>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-expanded={isExpanded}
+                            aria-label={`Why ${action.ticker}?`}
+                            onClick={() => toggleActionDetail(key)}
+                          >
+                            Why?
+                            {isExpanded ? (
+                              <ChevronUp className="ml-1 h-3 w-3" />
+                            ) : (
+                              <ChevronDown className="ml-1 h-3 w-3" />
+                            )}
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                      {isExpanded && (
+                        <TableRow>
+                          <TableCell colSpan={8}>
+                            <ActionEvidenceDetail action={action} />
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </Fragment>
+                  );
+                })}
               </TableBody>
             </Table>
+            {(() => {
+              const held = (
+                (analysis as { actions: AnalysisAction[] }).actions ?? []
+              ).filter((a) => a.side === "hold");
+              if (held.length === 0) return null;
+              return (
+                <div className="space-y-2">
+                  <p className="text-sm font-semibold">
+                    Held positions — no action triggered
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    These holdings were scored but no buy/sell gate fired.
+                    Expand a row to see why (or why not).
+                  </p>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Ticker</TableHead>
+                        <TableHead>Score</TableHead>
+                        <TableHead>Confidence</TableHead>
+                        <TableHead>Coverage</TableHead>
+                        <TableHead>P&amp;L vs cost</TableHead>
+                        <TableHead>Weight</TableHead>
+                        <TableHead>Reason held</TableHead>
+                        <TableHead />
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {held.map((action, index) => {
+                        const key = `held:${action.ticker}:${index}`;
+                        const isExpanded = expandedActions.has(key);
+                        const hasPnl =
+                          typeof action.pnlPct === "number" &&
+                          typeof action.price === "number";
+                        return (
+                          <Fragment key={key}>
+                            <TableRow>
+                              <TableCell className="font-mono">
+                                {action.ticker}
+                              </TableCell>
+                              <TableCell>
+                                {typeof action.adjustedScore === "number" ? (
+                                  <span
+                                    className={`font-mono font-bold ${scoreTextClass(action.adjustedScore)}`}
+                                  >
+                                    {action.adjustedScore.toFixed(1)}
+                                  </span>
+                                ) : (
+                                  "—"
+                                )}
+                              </TableCell>
+                              <TableCell>
+                                {typeof action.confidence === "number"
+                                  ? `${Math.round(action.confidence)}%`
+                                  : "—"}
+                              </TableCell>
+                              <TableCell>
+                                {typeof action.dataCoverage === "number"
+                                  ? `${Math.round(action.dataCoverage * 100)}%`
+                                  : "—"}
+                              </TableCell>
+                              <TableCell>
+                                {hasPnl ? (
+                                  <span
+                                    className={
+                                      (action.pnlPct as number) >= 0
+                                        ? "text-buy"
+                                        : "text-sell"
+                                    }
+                                  >
+                                    {formatSignedPct(action.pnlPct as number)}
+                                  </span>
+                                ) : (
+                                  "—"
+                                )}
+                              </TableCell>
+                              <TableCell>
+                                {typeof action.currentWeight === "number"
+                                  ? `${action.currentWeight.toFixed(1)}%`
+                                  : "—"}
+                              </TableCell>
+                              <TableCell>{action.rationale}</TableCell>
+                              <TableCell>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  aria-expanded={isExpanded}
+                                  aria-label={`Why hold ${action.ticker}?`}
+                                  onClick={() => toggleActionDetail(key)}
+                                >
+                                  Why?
+                                  {isExpanded ? (
+                                    <ChevronUp className="ml-1 h-3 w-3" />
+                                  ) : (
+                                    <ChevronDown className="ml-1 h-3 w-3" />
+                                  )}
+                                </Button>
+                              </TableCell>
+                            </TableRow>
+                            {isExpanded && (
+                              <TableRow>
+                                <TableCell colSpan={8}>
+                                  <ActionEvidenceDetail action={action} />
+                                </TableCell>
+                              </TableRow>
+                            )}
+                          </Fragment>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
+              );
+            })()}
             {((analysis as { warnings: string[] }).warnings ?? []).map(
               (warning) => (
                 <p key={warning} className="text-xs text-muted-foreground">

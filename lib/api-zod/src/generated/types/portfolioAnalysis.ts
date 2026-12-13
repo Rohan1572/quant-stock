@@ -5,6 +5,7 @@
  * QuantStock API — India and US stock scoring engine
  * OpenAPI spec version: 0.1.0
  */
+import type { ExcludedHolding } from './excludedHolding';
 import type { PortfolioAction } from './portfolioAction';
 import type { PortfolioAnalysisCurrency } from './portfolioAnalysisCurrency';
 import type { PortfolioAnalysisMarket } from './portfolioAnalysisMarket';
@@ -25,6 +26,10 @@ export interface PortfolioAnalysis {
   proposedFreshPurchases: number;
   proposedProceedsPurchases: number;
   remainingCash: number;
+  /** Deprecated; use excludedHoldings (ticker + reason). Kept for backward compatibility. */
+  blockedHoldings: string[];
+  /** Positions removed from analysis with reason; recommendations still generated from remaining holdings. */
+  excludedHoldings: ExcludedHolding[];
   portfolioRevision?: number;
   actions: PortfolioAction[];
   warnings: string[];

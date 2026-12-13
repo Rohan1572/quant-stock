@@ -1002,6 +1002,60 @@ components:
             type: string
         rationale:
           type: string
+        adjustedScore:
+          type: number
+          description: >-
+            Confidence-shrunk score (0-100) that drove this action's sell/buy
+            gates. Absent on legacy analysis rows.
+        overallScore:
+          type: number
+          description: Raw model score before confidence shrinkage, 0-100.
+        confidence:
+          type: number
+          description: Score confidence (%) behind the evidence gates.
+        dataCoverage:
+          type: number
+          description: Importance-weighted usable-data share, 0-1.
+        categoryScores:
+          $ref: "#/components/schemas/CategoryScores"
+          description: Six category scores (0-100) behind the headline score.
+        scoreRange:
+          $ref: "#/components/schemas/ScoreRange"
+          description: >-
+            Indicative uncertainty band around the score; not a calibrated
+            confidence interval.
+        price:
+          type: number
+          description: Market price used for valuation at analysis time.
+        avgCost:
+          type: [number, "null"]
+          description: >-
+            Holding average cost for sells/holds; null for new-name buys and
+            when unavailable.
+        pnlPct:
+          type: [number, "null"]
+          description: >-
+            Unrealised P&L % vs average cost (sells/holds). Positive means in
+            profit; drives the weak-sell fraction choice.
+        pnlValue:
+          type: [number, "null"]
+          description: >-
+            Unrealised P&L on the full holding in account currency
+            ((price - avgCost) × held quantity). Negative means a loss would
+            be booked on sale, before charges/taxes.
+        explanation:
+          $ref: "#/components/schemas/ScoreExplanation"
+          description: Model-generated reasons/risks for the score.
+        riskFlags:
+          type: array
+          items:
+            type: string
+          description: Model risk flags for the ticker.
+        topFactors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Factor"
+          description: Strongest positive/negative score drivers.
 
     ExcludedHolding:
       type: object

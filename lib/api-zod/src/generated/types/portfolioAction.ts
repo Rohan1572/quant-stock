@@ -5,7 +5,11 @@
  * QuantStock API — India and US stock scoring engine
  * OpenAPI spec version: 0.1.0
  */
+import type { CategoryScores } from './categoryScores';
+import type { Factor } from './factor';
 import type { PortfolioActionSide } from './portfolioActionSide';
+import type { ScoreExplanation } from './scoreExplanation';
+import type { ScoreRange } from './scoreRange';
 
 export interface PortfolioAction {
   ticker: string;
@@ -17,4 +21,39 @@ export interface PortfolioAction {
   targetWeight: number;
   reasonCodes: string[];
   rationale: string;
+  /** Confidence-shrunk score (0-100) that drove this action's sell/buy gates. Absent on legacy analysis rows. */
+  adjustedScore?: number;
+  /** Raw model score before confidence shrinkage, 0-100. */
+  overallScore?: number;
+  /** Score confidence (%) behind the evidence gates. */
+  confidence?: number;
+  /** Importance-weighted usable-data share, 0-1. */
+  dataCoverage?: number;
+  /** Six category scores (0-100) behind the headline score. */
+  categoryScores?: CategoryScores;
+  /** Indicative uncertainty band around the score; not a calibrated confidence interval. */
+  scoreRange?: ScoreRange;
+  /** Market price used for valuation at analysis time. */
+  price?: number;
+  /**
+     * Holding average cost for sells/holds; null for new-name buys and when unavailable.
+     * @nullable
+     */
+  avgCost?: number | null;
+  /**
+     * Unrealised P&L % vs average cost (sells/holds). Positive means in profit; drives the weak-sell fraction choice.
+     * @nullable
+     */
+  pnlPct?: number | null;
+  /**
+     * Unrealised P&L on the full holding in account currency ((price - avgCost) × held quantity). Negative means a loss would be booked on sale, before charges/taxes.
+     * @nullable
+     */
+  pnlValue?: number | null;
+  /** Model-generated reasons/risks for the score. */
+  explanation?: ScoreExplanation;
+  /** Model risk flags for the ticker. */
+  riskFlags?: string[];
+  /** Strongest positive/negative score drivers. */
+  topFactors?: Factor[];
 }

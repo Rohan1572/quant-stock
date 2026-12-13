@@ -285,6 +285,16 @@ export interface PortfolioHolding {
   avgCost: number;
   /** @nullable */
   sector?: string | null;
+  /**
+     * Securities identifier from the import file. When the stored ticker returns no price data, analysis re-resolves the Yahoo symbol by searching this ISIN.
+     * @nullable
+     */
+  isin?: string | null;
+  /**
+     * Company name from the import file (display/metadata only; not used for symbol lookup).
+     * @nullable
+     */
+  sourceName?: string | null;
 }
 
 export type CreatePortfolioInputMarket = typeof CreatePortfolioInputMarket[keyof typeof CreatePortfolioInputMarket];
@@ -491,6 +501,59 @@ export interface PortfolioAction {
   targetWeight: number;
   reasonCodes: string[];
   rationale: string;
+  /** Confidence-shrunk score (0-100) that drove this action's sell/buy gates. Absent on legacy analysis rows. */
+  adjustedScore?: number;
+  /** Raw model score before confidence shrinkage, 0-100. */
+  overallScore?: number;
+  /** Score confidence (%) behind the evidence gates. */
+  confidence?: number;
+  /** Importance-weighted usable-data share, 0-1. */
+  dataCoverage?: number;
+  /** Six category scores (0-100) behind the headline score. */
+  categoryScores?: CategoryScores;
+  /** Indicative uncertainty band around the score; not a calibrated confidence interval. */
+  scoreRange?: ScoreRange;
+  /** Market price used for valuation at analysis time. */
+  price?: number;
+  /**
+     * Holding average cost for sells/holds; null for new-name buys and when unavailable.
+     * @nullable
+     */
+  avgCost?: number | null;
+  /**
+     * Unrealised P&L % vs average cost (sells/holds). Positive means in profit; drives the weak-sell fraction choice.
+     * @nullable
+     */
+  pnlPct?: number | null;
+  /**
+     * Unrealised P&L on the full holding in account currency ((price - avgCost) × held quantity). Negative means a loss would be booked on sale, before charges/taxes.
+     * @nullable
+     */
+  pnlValue?: number | null;
+  /** Model-generated reasons/risks for the score. */
+  explanation?: ScoreExplanation;
+  /** Model risk flags for the ticker. */
+  riskFlags?: string[];
+  /** Strongest positive/negative score drivers. */
+  topFactors?: Factor[];
+}
+
+/**
+ * missing_price: no usable price, so the position cannot be valued or weighted. missing_score: price exists but scoring failed (often missing fundamentals/history, not price). Score is computed from profile + financial snapshot + price history. candidate_data_unavailable: watchlist candidate could not be scored.
+ */
+export type ExcludedHoldingReason = typeof ExcludedHoldingReason[keyof typeof ExcludedHoldingReason];
+
+
+export const ExcludedHoldingReason = {
+  missing_price: 'missing_price',
+  missing_score: 'missing_score',
+  candidate_data_unavailable: 'candidate_data_unavailable',
+} as const;
+
+export interface ExcludedHolding {
+  ticker: string;
+  /** missing_price: no usable price, so the position cannot be valued or weighted. missing_score: price exists but scoring failed (often missing fundamentals/history, not price). Score is computed from profile + financial snapshot + price history. candidate_data_unavailable: watchlist candidate could not be scored. */
+  reason: ExcludedHoldingReason;
 }
 
 export type PortfolioAnalysisStatus = typeof PortfolioAnalysisStatus[keyof typeof PortfolioAnalysisStatus];
@@ -499,6 +562,7 @@ export type PortfolioAnalysisStatus = typeof PortfolioAnalysisStatus[keyof typeo
 export const PortfolioAnalysisStatus = {
   complete: 'complete',
   partial: 'partial',
+  blocked: 'blocked',
 } as const;
 
 export type PortfolioAnalysisRiskProfile = typeof PortfolioAnalysisRiskProfile[keyof typeof PortfolioAnalysisRiskProfile];
@@ -540,6 +604,10 @@ export interface PortfolioAnalysis {
   proposedFreshPurchases: number;
   proposedProceedsPurchases: number;
   remainingCash: number;
+  /** Deprecated; use excludedHoldings (ticker + reason). Kept for backward compatibility. */
+  blockedHoldings: string[];
+  /** Positions removed from analysis with reason; recommendations still generated from remaining holdings. */
+  excludedHoldings: ExcludedHolding[];
   portfolioRevision?: number;
   actions: PortfolioAction[];
   warnings: string[];

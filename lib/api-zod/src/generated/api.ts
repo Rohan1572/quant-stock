@@ -11,7 +11,7 @@ import * as zod from 'zod';
 /**
  * @summary Create a stored portfolio using a user-chosen 10-digit code
  */
-export const createPortfolioBodyCodeRegExp = new RegExp('^[0-9]{10}$');
+export const createPortfolioBodyCodeRegExp = /^\d{10}$/;
 export const createPortfolioBodyBuyBudgetMinorMin = 0;
 
 export const createPortfolioBodyHoldingsItemQuantityExclusiveMin = 0;
@@ -34,7 +34,9 @@ export const CreatePortfolioBody = zod.object({
   "exchange": zod.string().nullish(),
   "quantity": zod.number().gt(createPortfolioBodyHoldingsItemQuantityExclusiveMin),
   "avgCost": zod.number().gt(createPortfolioBodyHoldingsItemAvgCostExclusiveMin),
-  "sector": zod.string().nullish()
+  "sector": zod.string().nullish(),
+  "isin": zod.string().nullish().describe('Securities identifier from the import file. When the stored ticker returns no price data, analysis re-resolves the Yahoo symbol by searching this ISIN.'),
+  "sourceName": zod.string().nullish().describe('Company name from the import file (display/metadata only; not used for symbol lookup).')
 })).max(createPortfolioBodyHoldingsMax)
 })
 
@@ -48,7 +50,7 @@ export const CreatePortfolioResponse = zod.object({
 /**
  * @summary Access a portfolio with its 10-digit code
  */
-export const accessPortfolioBodyCodeRegExp = new RegExp('^[0-9]{10}$');
+export const accessPortfolioBodyCodeRegExp = /^\d{10}$/;
 
 
 export const AccessPortfolioBody = zod.object({
@@ -73,7 +75,9 @@ export const AccessPortfolioResponse = zod.object({
   "exchange": zod.string().nullish(),
   "quantity": zod.number().gt(accessPortfolioResponseHoldingsItemQuantityExclusiveMin),
   "avgCost": zod.number().gt(accessPortfolioResponseHoldingsItemAvgCostExclusiveMin),
-  "sector": zod.string().nullish()
+  "sector": zod.string().nullish(),
+  "isin": zod.string().nullish().describe('Securities identifier from the import file. When the stored ticker returns no price data, analysis re-resolves the Yahoo symbol by searching this ISIN.'),
+  "sourceName": zod.string().nullish().describe('Company name from the import file (display/metadata only; not used for symbol lookup).')
 })),
   "revision": zod.number().int(),
   "lastAnalyzedRevision": zod.number().int().nullish()
@@ -87,7 +91,7 @@ export const UpdatePortfolioParams = zod.object({
   "id": zod.coerce.number().int()
 })
 
-export const updatePortfolioBodyCodeRegExp = new RegExp('^[0-9]{10}$');
+export const updatePortfolioBodyCodeRegExp = /^\d{10}$/;
 export const updatePortfolioBodyBuyBudgetMinorMin = 0;
 
 export const updatePortfolioBodyHoldingsItemQuantityExclusiveMin = 0;
@@ -111,7 +115,9 @@ export const UpdatePortfolioBody = zod.object({
   "exchange": zod.string().nullish(),
   "quantity": zod.number().gt(updatePortfolioBodyHoldingsItemQuantityExclusiveMin),
   "avgCost": zod.number().gt(updatePortfolioBodyHoldingsItemAvgCostExclusiveMin),
-  "sector": zod.string().nullish()
+  "sector": zod.string().nullish(),
+  "isin": zod.string().nullish().describe('Securities identifier from the import file. When the stored ticker returns no price data, analysis re-resolves the Yahoo symbol by searching this ISIN.'),
+  "sourceName": zod.string().nullish().describe('Company name from the import file (display/metadata only; not used for symbol lookup).')
 })).max(updatePortfolioBodyHoldingsMax),
   "expectedRevision": zod.number().int().min(1)
 })
@@ -130,7 +136,7 @@ export const DeletePortfolioParams = zod.object({
   "id": zod.coerce.number().int()
 })
 
-export const deletePortfolioHeaderXPortfolioCodeRegExp = new RegExp('^[0-9]{10}$');
+export const deletePortfolioHeaderXPortfolioCodeRegExp = /^\d{10}$/;
 
 
 export const DeletePortfolioHeader = zod.object({
@@ -147,7 +153,7 @@ export const AnalyzePortfolioParams = zod.object({
   "id": zod.coerce.number().int()
 })
 
-export const analyzePortfolioBodyCodeRegExp = new RegExp('^[0-9]{10}$');
+export const analyzePortfolioBodyCodeRegExp = /^\d{10}$/;
 
 export const analyzePortfolioBodyBuyBudgetMinorMin = 0;
 
@@ -166,7 +172,7 @@ export const analyzePortfolioResponseActionsItemQuantityMin = 0;
 
 
 export const AnalyzePortfolioResponse = zod.object({
-  "status": zod.enum(['complete', 'partial']),
+  "status": zod.enum(['complete', 'partial', 'blocked']),
   "rulesVersion": zod.string(),
   "analysisFingerprint": zod.string(),
   "riskProfile": zod.enum(['conservative', 'balanced', 'growth']),
@@ -179,6 +185,11 @@ export const AnalyzePortfolioResponse = zod.object({
   "proposedFreshPurchases": zod.number(),
   "proposedProceedsPurchases": zod.number(),
   "remainingCash": zod.number(),
+  "blockedHoldings": zod.array(zod.string()).describe('Deprecated; use excludedHoldings (ticker + reason). Kept for backward compatibility.'),
+  "excludedHoldings": zod.array(zod.object({
+  "ticker": zod.string(),
+  "reason": zod.enum(['missing_price', 'missing_score', 'candidate_data_unavailable']).describe('missing_price: no usable price, so the position cannot be valued or weighted. missing_score: price exists but scoring failed (often missing fundamentals/history, not price). Score is computed from profile + financial snapshot + price history. candidate_data_unavailable: watchlist candidate could not be scored.')
+})).describe('Positions removed from analysis with reason; recommendations still generated from remaining holdings.'),
   "portfolioRevision": zod.number().int().optional(),
   "actions": zod.array(zod.object({
   "ticker": zod.string(),
@@ -188,7 +199,37 @@ export const AnalyzePortfolioResponse = zod.object({
   "currentWeight": zod.number(),
   "targetWeight": zod.number(),
   "reasonCodes": zod.array(zod.string()),
-  "rationale": zod.string()
+  "rationale": zod.string(),
+  "adjustedScore": zod.number().optional().describe('Confidence-shrunk score (0-100) that drove this action\'s sell/buy gates. Absent on legacy analysis rows.'),
+  "overallScore": zod.number().optional().describe('Raw model score before confidence shrinkage, 0-100.'),
+  "confidence": zod.number().optional().describe('Score confidence (%) behind the evidence gates.'),
+  "dataCoverage": zod.number().optional().describe('Importance-weighted usable-data share, 0-1.'),
+  "categoryScores": zod.object({
+  "valuation": zod.number(),
+  "financialHealth": zod.number(),
+  "profitability": zod.number(),
+  "growth": zod.number(),
+  "risk": zod.number(),
+  "momentum": zod.number()
+}).optional().describe('Six category scores (0-100) behind the headline score.'),
+  "scoreRange": zod.object({
+  "low": zod.number(),
+  "high": zod.number()
+}).optional().describe('Indicative uncertainty band around the score; not a calibrated confidence interval.'),
+  "price": zod.number().optional().describe('Market price used for valuation at analysis time.'),
+  "avgCost": zod.number().nullish().describe('Holding average cost for sells/holds; null for new-name buys and when unavailable.'),
+  "pnlPct": zod.number().nullish().describe('Unrealised P&L % vs average cost (sells/holds). Positive means in profit; drives the weak-sell fraction choice.'),
+  "pnlValue": zod.number().nullish().describe('Unrealised P&L on the full holding in account currency ((price - avgCost) × held quantity). Negative means a loss would be booked on sale, before charges/taxes.'),
+  "explanation": zod.object({
+  "reasons": zod.array(zod.string()),
+  "risks": zod.array(zod.string())
+}).optional().describe('Model-generated reasons/risks for the score.'),
+  "riskFlags": zod.array(zod.string()).optional().describe('Model risk flags for the ticker.'),
+  "topFactors": zod.array(zod.object({
+  "factor": zod.string(),
+  "direction": zod.enum(['positive', 'negative']),
+  "weight": zod.number()
+})).optional().describe('Strongest positive/negative score drivers.')
 })),
   "warnings": zod.array(zod.string())
 })

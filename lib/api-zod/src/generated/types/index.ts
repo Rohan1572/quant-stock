@@ -17,6 +17,8 @@ export * from './createPortfolioInputSaleProceedsPolicy';
 export * from './dcfAssumptions';
 export * from './dcfAssumptionsDiscountRateType';
 export * from './errorResponse';
+export * from './excludedHolding';
+export * from './excludedHoldingReason';
 export * from './factor';
 export * from './factorDirection';
 export * from './healthStatus';

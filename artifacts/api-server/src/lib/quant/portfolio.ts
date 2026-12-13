@@ -26,7 +26,47 @@ export interface PortfolioHoldingInput {
   sourceName?: string | null;
 }
 
-interface PortfolioAction {
+interface PortfolioActionEvidence {
+  /** Confidence-shrunk score (0-100) that drove this action's gates. */
+  adjustedScore?: number;
+  /** Raw model score before confidence shrinkage, 0-100. */
+  overallScore?: number;
+  /** Score confidence (%) behind the evidence gates. */
+  confidence?: number;
+  /** Importance-weighted usable-data share, 0-1. */
+  dataCoverage?: number;
+  /** Six category scores (0-100) behind the headline score. */
+  categoryScores?: Record<
+    | "valuation"
+    | "financialHealth"
+    | "profitability"
+    | "growth"
+    | "risk"
+    | "momentum",
+    number
+  >;
+  /** Indicative uncertainty band; not a calibrated confidence interval. */
+  scoreRange?: { low: number; high: number };
+  /** Market price used for valuation at analysis time. */
+  price?: number;
+  /** Holding average cost (sells/holds); null for new-name buys. */
+  avgCost?: number | null;
+  /** Unrealised P&L % vs average cost (sells/holds). */
+  pnlPct?: number | null;
+  /**
+   * Unrealised P&L on the full holding ((price - avgCost) × held qty).
+   * Negative means a loss would be booked on sale, before charges/taxes.
+   */
+  pnlValue?: number | null;
+  /** Model-generated reasons/risks for the score. */
+  explanation?: { reasons: string[]; risks: string[] };
+  /** Model risk flags for the ticker. */
+  riskFlags?: string[];
+  /** Strongest positive/negative score drivers. */
+  topFactors?: Array<{ factor: string; direction: string; weight: number }>;
+}
+
+interface PortfolioAction extends PortfolioActionEvidence {
   ticker: string;
   side: "sell" | "buy" | "hold";
   quantity: number;
@@ -35,6 +75,30 @@ interface PortfolioAction {
   targetWeight: number;
   reasonCodes: string[];
   rationale: string;
+}
+
+/**
+ * Score evidence for one ticker, copied onto its action so the UI (and API
+ * consumers) can show *why* — adjusted score, confidence, coverage, category
+ * breakdown — instead of asking the user to trust a one-line rationale.
+ * Omitted entirely for legacy rows that predate the evidence fields.
+ */
+function scoreEvidence(
+  score: Awaited<ReturnType<typeof getScore>>,
+  extra: Partial<PortfolioActionEvidence> = {},
+): PortfolioActionEvidence {
+  return {
+    adjustedScore: roundMoney(score.adjustedScore),
+    overallScore: roundMoney(score.overallScore),
+    confidence: roundMoney(score.confidence),
+    dataCoverage: score.dataCoverage,
+    categoryScores: score.categoryScores,
+    scoreRange: score.scoreRange,
+    explanation: score.explanation,
+    riskFlags: score.riskFlags,
+    topFactors: score.topFactors,
+    ...extra,
+  };
 }
 
 type PortfolioAnalysisStatus = "complete" | "partial" | "blocked";
@@ -254,6 +318,7 @@ export async function analyzePortfolio(input: {
     reasonCode: string,
     rationale: string,
     targetWeight: number,
+    evidence: PortfolioActionEvidence,
   ) => {
     if (quantity <= 0) return;
     actions.push({
@@ -265,6 +330,7 @@ export async function analyzePortfolio(input: {
       targetWeight: roundMoney(targetWeight),
       reasonCodes: [reasonCode],
       rationale,
+      ...evidence,
     });
     saleProceeds += quantity * position.price;
   };
@@ -301,6 +367,14 @@ export async function analyzePortfolio(input: {
       bandPct: profile.band,
       minTradeNotional: profile.minTradeNotional,
     });
+    const sellEvidence = scoreEvidence(score, {
+      price: roundMoney(position.price),
+      avgCost: roundMoney(position.avgCost),
+      pnlPct: roundMoney(pnlPct),
+      pnlValue: roundMoney(
+        (position.price - position.avgCost) * position.quantity,
+      ),
+    });
 
     if (decision.kind === "exit_all") {
       pushSell(
@@ -312,6 +386,7 @@ export async function analyzePortfolio(input: {
           ? "Weak score on a micro-position below the staged-sell threshold: exit in full rather than staging a sub-economic fraction."
           : "Poor adjusted score with sufficient confidence and coverage; full exit modeled.",
         0,
+        sellEvidence,
       );
       continue;
     }
@@ -325,6 +400,7 @@ export async function analyzePortfolio(input: {
           ? "Weak score while in profit: sell half to protect gains before they reverse."
           : "Weak score with a loss: sell a quarter now and reassess on the next run.",
         decision.targetWeightPct,
+        sellEvidence,
       );
       continue;
     }
@@ -350,6 +426,7 @@ export async function analyzePortfolio(input: {
             ? "Strong performer above the winner cap: trim to the winner cap only."
             : "Position exceeds the profile concentration limit.",
           decision.targetWeightPct,
+          sellEvidence,
         );
       }
       continue;
@@ -368,6 +445,7 @@ export async function analyzePortfolio(input: {
         targetWeight: roundMoney(Math.min(profile.maxPosition, weight)),
         reasonCodes: ["NO_TRADE_THRESHOLD"],
         rationale: "Whole-share rounding leaves no actionable trim.",
+        ...sellEvidence,
       });
     }
   }
@@ -419,6 +497,7 @@ export async function analyzePortfolio(input: {
     isExisting: boolean;
     currentValue: number;
     currentWeight: number;
+    evidence: PortfolioActionEvidence;
   };
   const ranked: BuyCandidate[] = [];
 
@@ -435,6 +514,19 @@ export async function analyzePortfolio(input: {
       isExisting: true,
       currentValue: remainingValueByTicker.get(position.ticker) ?? 0,
       currentWeight: bookValue > 0 ? (position.value / bookValue) * 100 : 0,
+      evidence: scoreEvidence(score, {
+        price: roundMoney(position.price),
+        avgCost: roundMoney(position.avgCost),
+        pnlPct:
+          position.avgCost > 0
+            ? roundMoney(
+                ((position.price - position.avgCost) / position.avgCost) * 100,
+              )
+            : null,
+        pnlValue: roundMoney(
+          (position.price - position.avgCost) * position.quantity,
+        ),
+      }),
     });
   }
 
@@ -464,6 +556,12 @@ export async function analyzePortfolio(input: {
           isExisting: false,
           currentValue: 0,
           currentWeight: 0,
+          evidence: scoreEvidence(score, {
+            price: roundMoney(profileData.price),
+            avgCost: null,
+            pnlPct: null,
+            pnlValue: null,
+          }),
         } satisfies BuyCandidate;
       } catch {
         return { unavailableTicker: entry.ticker };
@@ -557,6 +655,7 @@ export async function analyzePortfolio(input: {
       rationale: candidate.isExisting
         ? "Existing holding ranked by adjusted score; top up toward the profile position cap."
         : "Eligible candidate ranked by adjusted score and confidence.",
+      ...candidate.evidence,
     });
   }
 
@@ -605,6 +704,14 @@ export async function analyzePortfolio(input: {
     input.freshCashBudgetMinor,
     input.saleProceedsPolicy,
     positions.map((p) => `${p.ticker}:${p.quantity}:${p.price}`).join("|"),
+    // Score evidence is part of the analysis output; include it so a score
+    // move (not just a price move) produces a different fingerprint.
+    actions
+      .map(
+        (a) =>
+          `${a.ticker}:${a.side}:${a.quantity}:${a.adjustedScore ?? ""}:${a.confidence ?? ""}`,
+      )
+      .join("|"),
   ].join(":");
   const analysisFingerprint = Buffer.from(fingerprintInput)
     .toString("base64url")

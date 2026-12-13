@@ -3,6 +3,7 @@ import { getWatchlist } from "./watchlists";
 import type { Market } from "./market";
 import {
   buyQuantity,
+  classifySell,
   isBuyEligible,
   MAX_NEW_CANDIDATES,
   PORTFOLIO_PROFILES,
@@ -51,7 +52,7 @@ export interface PortfolioAnalysis {
   /** @deprecated Use excludedHoldings; kept for backward compatibility. */
   blockedHoldings: string[];
   excludedHoldings: ExcludedHolding[];
-  rulesVersion: "portfolio-rules-v2";
+  rulesVersion: "portfolio-rules-v3";
   analysisFingerprint: string;
   riskProfile: RiskProfile;
   market: Market;
@@ -157,7 +158,7 @@ async function resolveHoldingProfile(
   return resolved ?? { resolvedTicker: holding.ticker, profileData };
 }
 
-// eslint-disable-next-line sonarjs/cognitive-complexity -- Explicit orchestration over the sell, concentration, ranking, and buy phases.
+// eslint-disable-next-line sonarjs/cognitive-complexity -- Explicit orchestration over the sell via classifySell(), ranking, and buy phases.
 export async function analyzePortfolio(input: {
   market: Market;
   currency: "INR" | "USD";
@@ -240,6 +241,33 @@ export async function analyzePortfolio(input: {
   const openingValue = roundMoney(
     scoredPositions.reduce((sum, p) => sum + p.value, 0) + freshCashBudget,
   );
+  // Sell weights use the analysable book only (fresh cash must not shrink a
+  // concentration signal); buy targets keep the projected base below.
+  const bookValue = roundMoney(
+    scoredPositions.reduce((sum, p) => sum + p.value, 0),
+  );
+
+  const pushSell = (
+    position: (typeof positions)[number],
+    weight: number,
+    quantity: number,
+    reasonCode: string,
+    rationale: string,
+    targetWeight: number,
+  ) => {
+    if (quantity <= 0) return;
+    actions.push({
+      ticker: position.ticker,
+      side: "sell",
+      quantity,
+      estimatedValue: roundMoney(quantity * position.price),
+      currentWeight: roundMoney(weight),
+      targetWeight: roundMoney(targetWeight),
+      reasonCodes: [reasonCode],
+      rationale,
+    });
+    saleProceeds += quantity * position.price;
+  };
 
   for (const { position, score } of positionScores) {
     if (!score) {
@@ -254,32 +282,52 @@ export async function analyzePortfolio(input: {
     }
     scoredCount += 1;
 
-    const weight = openingValue > 0 ? (position.value / openingValue) * 100 : 0;
-    const targetWeight = Math.min(profile.maxPosition, weight);
+    const weight = bookValue > 0 ? (position.value / bookValue) * 100 : 0;
+    const pnlPct =
+      position.avgCost > 0
+        ? ((position.price - position.avgCost) / position.avgCost) * 100
+        : 0;
+    const decision = classifySell({
+      adjustedScore: score.adjustedScore,
+      confidence: score.confidence,
+      dataCoverage: score.dataCoverage,
+      pnlPct,
+      weightPct: weight,
+      quantity: position.quantity,
+      price: position.price,
+      bookValue,
+      maxPositionPct: profile.maxPosition,
+      winnerCapPct: profile.winnerCapPct,
+      bandPct: profile.band,
+      minTradeNotional: profile.minTradeNotional,
+    });
 
-    if (
-      score.adjustedScore < 30 &&
-      score.confidence >= 60 &&
-      score.dataCoverage >= 0.7
-    ) {
-      const quantity = Math.floor(position.quantity);
-      actions.push({
-        ticker: position.ticker,
-        side: "sell",
-        quantity,
-        estimatedValue: roundMoney(quantity * position.price),
-        currentWeight: roundMoney(weight),
-        targetWeight: 0,
-        reasonCodes: ["POOR_FUNDAMENTALS_CONFIRMED"],
-        rationale:
-          "Poor adjusted score with sufficient confidence and coverage; full exit modeled.",
-      });
-      saleProceeds += quantity * position.price;
+    if (decision.kind === "exit_all") {
+      pushSell(
+        position,
+        weight,
+        Math.floor(position.quantity),
+        decision.reasonCode,
+        "Poor adjusted score with sufficient confidence and coverage; full exit modeled.",
+        0,
+      );
       continue;
     }
-
-    if (weight > profile.maxPosition + 10) {
-      const targetValue = (profile.maxPosition / 100) * openingValue;
+    if (decision.kind === "sell_fraction") {
+      pushSell(
+        position,
+        weight,
+        Math.floor(position.quantity * decision.fraction),
+        decision.reasonCode,
+        decision.reasonCode === "WEAK_SCORE_PROTECT_GAINS"
+          ? "Weak score while in profit: sell half to protect gains before they reverse."
+          : "Weak score with a loss: sell a quarter now and reassess on the next run.",
+        decision.targetWeightPct,
+      );
+      continue;
+    }
+    if (decision.kind === "trim_to_weight") {
+      const targetValue = (decision.targetWeightPct / 100) * bookValue;
       const quantity = Math.min(
         position.quantity,
         Math.max(
@@ -287,53 +335,38 @@ export async function analyzePortfolio(input: {
           Math.floor((position.value - targetValue) / position.price),
         ),
       );
-      if (quantity > 0) {
-        actions.push({
-          ticker: position.ticker,
-          side: "sell",
+      if (
+        quantity > 0 &&
+        quantity * position.price >= profile.minTradeNotional
+      ) {
+        pushSell(
+          position,
+          weight,
           quantity,
-          estimatedValue: roundMoney(quantity * position.price),
-          currentWeight: roundMoney(weight),
-          targetWeight: profile.maxPosition,
-          reasonCodes: ["SEVERE_CONCENTRATION"],
-          rationale: "Position exceeds severe concentration threshold.",
-        });
-        saleProceeds += quantity * position.price;
+          decision.reasonCode,
+          decision.reasonCode === "WINNER_CONCENTRATION_CAP"
+            ? "Strong performer above the winner cap: trim to the winner cap only."
+            : "Position exceeds the profile concentration limit.",
+          decision.targetWeightPct,
+        );
       }
       continue;
     }
-
-    const deviation = weight - targetWeight;
-    if (deviation > profile.band) {
-      const excessValue = ((deviation - profile.band) / 100) * openingValue;
-      const quantity = Math.min(
-        position.quantity,
-        Math.max(0, Math.floor(excessValue / position.price)),
-      );
-      if (quantity > 0) {
-        actions.push({
-          ticker: position.ticker,
-          side: "sell",
-          quantity,
-          estimatedValue: roundMoney(quantity * position.price),
-          currentWeight: roundMoney(weight),
-          targetWeight: roundMoney(targetWeight),
-          reasonCodes: ["OVERWEIGHT_NO_TRADE_BAND"],
-          rationale: "Position is outside the profile no-trade band.",
-        });
-        saleProceeds += quantity * position.price;
-      } else {
-        actions.push({
-          ticker: position.ticker,
-          side: "hold",
-          quantity: 0,
-          estimatedValue: 0,
-          currentWeight: roundMoney(weight),
-          targetWeight: roundMoney(targetWeight),
-          reasonCodes: ["NO_TRADE_THRESHOLD"],
-          rationale: "Whole-share rounding leaves no actionable trim.",
-        });
-      }
+    // kind === "hold": surface the old rounding diagnostic, stay silent otherwise.
+    if (
+      weight > profile.maxPosition + profile.band &&
+      decision.reasonCode !== "BELOW_MIN_TRADE"
+    ) {
+      actions.push({
+        ticker: position.ticker,
+        side: "hold",
+        quantity: 0,
+        estimatedValue: 0,
+        currentWeight: roundMoney(weight),
+        targetWeight: roundMoney(Math.min(profile.maxPosition, weight)),
+        reasonCodes: ["NO_TRADE_THRESHOLD"],
+        rationale: "Whole-share rounding leaves no actionable trim.",
+      });
     }
   }
 
@@ -567,7 +600,7 @@ export async function analyzePortfolio(input: {
     status,
     blockedHoldings: dedupedExcluded.map((e) => e.ticker),
     excludedHoldings: dedupedExcluded,
-    rulesVersion: "portfolio-rules-v2",
+    rulesVersion: "portfolio-rules-v3",
     analysisFingerprint,
     riskProfile: input.riskProfile,
     market: input.market,

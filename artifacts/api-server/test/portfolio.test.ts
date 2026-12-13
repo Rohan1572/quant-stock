@@ -5,6 +5,7 @@ import {
   alternativeListingCandidates,
   buyQuantity,
   calculatePurchaseCapacity,
+  classifySell,
   isBuyEligible,
   isWeakPortfolioCode,
   PORTFOLIO_PROFILES,
@@ -161,6 +162,66 @@ describe("portfolio rules", () => {
         maxPositionPct: 20,
       }),
       0,
+    );
+  });
+
+  it("classifies sells by score, P&L and weight with evidence gates", () => {
+    const base = {
+      adjustedScore: 70,
+      confidence: 80,
+      dataCoverage: 0.8,
+      pnlPct: 10,
+      weightPct: 5,
+      quantity: 100,
+      price: 100,
+      bookValue: 200000,
+      maxPositionPct: 20,
+      winnerCapPct: 35,
+      bandPct: 3,
+      minTradeNotional: 500,
+    };
+    // Confirmed poor -> exit all.
+    assert.equal(classifySell({ ...base, adjustedScore: 20 }).kind, "exit_all");
+    // Weak + profit -> sell half.
+    const profit = classifySell({ ...base, adjustedScore: 40 });
+    assert.equal(profit.kind, "sell_fraction");
+    if (profit.kind === "sell_fraction")
+      assert.equal(profit.reasonCode, "WEAK_SCORE_PROTECT_GAINS");
+    // Weak + loss -> sell quarter.
+    const loss = classifySell({ ...base, adjustedScore: 40, pnlPct: -5 });
+    assert.equal(loss.kind, "sell_fraction");
+    if (loss.kind === "sell_fraction")
+      assert.equal(loss.reasonCode, "WEAK_SCORE_STAGED_EXIT");
+    // Weak but thin evidence -> no forced sale.
+    assert.equal(
+      classifySell({ ...base, adjustedScore: 40, confidence: 30 }).kind,
+      "hold",
+    );
+    // Winner at 53% -> trim to winner cap, not the 20% cap.
+    const winner = classifySell({ ...base, weightPct: 53 });
+    assert.equal(winner.kind, "trim_to_weight");
+    if (winner.kind === "trim_to_weight") {
+      assert.equal(winner.targetWeightPct, 35);
+      assert.equal(winner.reasonCode, "WINNER_CONCENTRATION_CAP");
+    }
+    // Non-winner at 53% -> severe trim to profile cap.
+    const severe = classifySell({
+      ...base,
+      weightPct: 53,
+      adjustedScore: 50,
+    });
+    assert.equal(severe.kind, "trim_to_weight");
+    if (severe.kind === "trim_to_weight")
+      assert.equal(severe.targetWeightPct, 20);
+    // Tiny position: fraction rounds below min notional -> hold.
+    assert.equal(
+      classifySell({
+        ...base,
+        adjustedScore: 40,
+        quantity: 2,
+        price: 10,
+      }).kind,
+      "hold",
     );
   });
 });

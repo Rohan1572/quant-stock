@@ -4,6 +4,7 @@ export type SalePolicy = "fresh_cash_only" | "sale_proceeds_extra";
 export const PORTFOLIO_PROFILES = {
   conservative: {
     maxPosition: 12,
+    winnerCapPct: 20,
     maxSector: 25,
     cashFloor: 5,
     band: 5,
@@ -13,6 +14,7 @@ export const PORTFOLIO_PROFILES = {
   },
   balanced: {
     maxPosition: 15,
+    winnerCapPct: 25,
     maxSector: 30,
     cashFloor: 3,
     band: 4,
@@ -22,6 +24,7 @@ export const PORTFOLIO_PROFILES = {
   },
   growth: {
     maxPosition: 20,
+    winnerCapPct: 35,
     maxSector: 35,
     cashFloor: 1,
     band: 3,
@@ -36,6 +39,118 @@ const MIN_BUY_ADJUSTED_SCORE = 55;
 
 /** New-name candidates scored per analysis (existing holdings are always scored separately). */
 export const MAX_NEW_CANDIDATES = 100;
+
+// --- Sell classification (pure; gated so thin evidence never forces a sale) ---
+
+export interface SellClassifierInput {
+  adjustedScore: number;
+  confidence: number;
+  dataCoverage: number;
+  /** Unrealised P&L %. */
+  pnlPct: number;
+  /** Position weight % of the analysable book. */
+  weightPct: number;
+  quantity: number;
+  price: number;
+  bookValue: number;
+  maxPositionPct: number;
+  winnerCapPct: number;
+  bandPct: number;
+  minTradeNotional: number;
+}
+
+export type SellClassification =
+  | { kind: "exit_all"; reasonCode: string; targetWeightPct: number }
+  | {
+      kind: "sell_fraction";
+      fraction: number;
+      reasonCode: string;
+      targetWeightPct: number;
+    }
+  | { kind: "trim_to_weight"; targetWeightPct: number; reasonCode: string }
+  | { kind: "hold"; reasonCode: "NO_TRADE_THRESHOLD" | "BELOW_MIN_TRADE" };
+
+const WEAK_PROFIT_SELL_FRACTION = 0.5;
+const WEAK_LOSS_SELL_FRACTION = 0.25;
+
+function isConfirmedPoor(input: SellClassifierInput): boolean {
+  return (
+    input.adjustedScore < 30 &&
+    input.confidence >= 60 &&
+    input.dataCoverage >= 0.7
+  );
+}
+
+function isWeakEvidenced(input: SellClassifierInput): boolean {
+  return (
+    input.adjustedScore < 45 &&
+    input.confidence >= 55 &&
+    input.dataCoverage >= 0.6
+  );
+}
+
+function isWinner(input: SellClassifierInput): boolean {
+  return input.adjustedScore >= 65 && input.confidence >= 60;
+}
+
+function weakSell(input: SellClassifierInput): SellClassification {
+  const inProfit = input.pnlPct > 0;
+  const fraction = inProfit
+    ? WEAK_PROFIT_SELL_FRACTION
+    : WEAK_LOSS_SELL_FRACTION;
+  const qty = Math.floor(input.quantity * fraction);
+  const meetsMin = qty > 0 && qty * input.price >= input.minTradeNotional;
+  if (!meetsMin) return { kind: "hold", reasonCode: "BELOW_MIN_TRADE" };
+  return {
+    kind: "sell_fraction",
+    fraction,
+    reasonCode: inProfit
+      ? "WEAK_SCORE_PROTECT_GAINS"
+      : "WEAK_SCORE_STAGED_EXIT",
+    targetWeightPct: Math.max(0, input.weightPct * (1 - fraction)),
+  };
+}
+
+function severeSell(input: SellClassifierInput): SellClassification {
+  const winner = isWinner(input);
+  const target = winner ? input.winnerCapPct : input.maxPositionPct;
+  if (input.weightPct <= target)
+    return { kind: "hold", reasonCode: "NO_TRADE_THRESHOLD" };
+  return {
+    kind: "trim_to_weight",
+    targetWeightPct: target,
+    reasonCode: winner ? "WINNER_CONCENTRATION_CAP" : "SEVERE_CONCENTRATION",
+  };
+}
+
+function bandSell(input: SellClassifierInput): SellClassification {
+  const deviation =
+    input.weightPct - Math.min(input.maxPositionPct, input.weightPct);
+  if (deviation <= input.bandPct)
+    return { kind: "hold", reasonCode: "NO_TRADE_THRESHOLD" };
+  const excessValue = ((deviation - input.bandPct) / 100) * input.bookValue;
+  const qty = Math.floor(excessValue / input.price);
+  if (qty <= 0) return { kind: "hold", reasonCode: "NO_TRADE_THRESHOLD" };
+  if (qty * input.price < input.minTradeNotional)
+    return { kind: "hold", reasonCode: "BELOW_MIN_TRADE" };
+  return {
+    kind: "trim_to_weight",
+    targetWeightPct: Math.min(input.maxPositionPct, input.weightPct),
+    reasonCode: "OVERWEIGHT_NO_TRADE_BAND",
+  };
+}
+
+export function classifySell(input: SellClassifierInput): SellClassification {
+  if (isConfirmedPoor(input))
+    return {
+      kind: "exit_all",
+      reasonCode: "POOR_FUNDAMENTALS_CONFIRMED",
+      targetWeightPct: 0,
+    };
+  if (isWeakEvidenced(input)) return weakSell(input);
+  if (input.weightPct > input.maxPositionPct + 10) return severeSell(input);
+  return bandSell(input);
+}
 
 /**
  * Headroom-limited buy quantity. A new name may reach maxPosition; an existing

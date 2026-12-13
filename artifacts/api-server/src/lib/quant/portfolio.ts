@@ -5,8 +5,11 @@ import {
   buyQuantity,
   classifySell,
   isBuyEligible,
+  isTradableBuyQuantity,
   MAX_NEW_CANDIDATES,
   PORTFOLIO_PROFILES,
+  PORTFOLIO_RULES_VERSION,
+  selectNewCandidates,
   tickerResolutionCandidates,
   type RiskProfile,
   type SalePolicy,
@@ -124,7 +127,7 @@ export interface PortfolioAnalysis {
   /** @deprecated Use excludedHoldings; kept for backward compatibility. */
   blockedHoldings: string[];
   excludedHoldings: ExcludedHolding[];
-  rulesVersion: "portfolio-rules-v6";
+  rulesVersion: typeof PORTFOLIO_RULES_VERSION;
   analysisFingerprint: string;
   riskProfile: RiskProfile;
   market: Market;
@@ -507,8 +510,15 @@ export async function analyzePortfolio(input: {
   // Buy headroom is measured against the analysable book (same denominator
   // as sells) so spending proceeds cannot inflate a position past its cap.
   const projectedBaseValue = Math.max(bookValue, 0);
-  const watchlist = getWatchlist(input.market).slice(0, MAX_NEW_CANDIDATES);
+  const watchlist = getWatchlist(input.market);
   const existingTickers = new Set(positions.map((p) => p.ticker));
+  // Buy-candidate funnel observability: counts surfaced as a warning so a
+  // user can see whether buys were absent because nothing was eligible,
+  // nothing was affordable, or the universe was truncated.
+  const universeSize = watchlist.length;
+  let candidatesEligible = 0;
+  let candidatesSkippedNoCapacity = 0;
+  let buysSkippedTokenQuantity = 0;
   type BuyCandidate = {
     ticker: string;
     price: number;
@@ -552,45 +562,58 @@ export async function analyzePortfolio(input: {
     });
   }
 
-  const candidateResults = await batch(
-    watchlist
-      .filter((entry) => !existingTickers.has(entry.ticker))
-      .slice(0, MAX_NEW_CANDIDATES),
-    5,
-    async (entry) => {
-      try {
-        const [score, profileData] = await Promise.all([
-          getScore(entry.ticker, input.market),
-          getProfile(entry.ticker, input.market),
-        ]);
-        if (
-          !profileData?.price ||
-          profileData.price <= 0 ||
-          !isBuyEligible(score)
-        )
-          return null;
-        return {
-          ticker: entry.ticker,
-          price: profileData.price,
-          sector: profileData.sector,
-          score: score.adjustedScore,
-          confidence: score.confidence,
-          isExisting: false,
-          currentValue: 0,
-          currentWeight: 0,
-          evidence: scoreEvidence(score, {
-            price: roundMoney(profileData.price),
-            avgCost: null,
-            pnlPct: null,
-            pnlValue: null,
-            bookedPnlValue: null,
-          }),
-        } satisfies BuyCandidate;
-      } catch {
-        return { unavailableTicker: entry.ticker };
-      }
-    },
-  );
+  // Filter held tickers BEFORE the cap so held names cannot consume
+  // candidate slots (previous order silently dropped tail candidates).
+  const selection = selectNewCandidates({
+    watchlist,
+    existingTickers,
+    maxCandidates: MAX_NEW_CANDIDATES,
+  });
+  const candidatesConsidered = selection.eligibleCount;
+  const candidatesTruncated = selection.truncatedCount;
+  // No spendable capacity -> skip up to 100 external score/profile fetches.
+  // Top-ups above already use fetched holding scores, so nothing recommended
+  // is lost; this only avoids wasted Yahoo calls on a cannot-buy run.
+  const spendableCapacity = spendableFresh + spendableProceeds;
+  const candidateResults =
+    spendableCapacity > 0
+      ? await batch(selection.selected, 5, async (entry) => {
+          try {
+            const [score, profileData] = await Promise.all([
+              getScore(entry.ticker, input.market),
+              getProfile(entry.ticker, input.market),
+            ]);
+            if (
+              !profileData?.price ||
+              profileData.price <= 0 ||
+              !isBuyEligible(score)
+            )
+              return null;
+            return {
+              ticker: entry.ticker,
+              price: profileData.price,
+              sector: profileData.sector,
+              score: score.adjustedScore,
+              confidence: score.confidence,
+              isExisting: false,
+              currentValue: 0,
+              currentWeight: 0,
+              evidence: scoreEvidence(score, {
+                price: roundMoney(profileData.price),
+                avgCost: null,
+                pnlPct: null,
+                pnlValue: null,
+                bookedPnlValue: null,
+              }),
+            } satisfies BuyCandidate;
+          } catch {
+            return { unavailableTicker: entry.ticker };
+          }
+        })
+      : [];
+  if (spendableCapacity <= 0) {
+    candidatesSkippedNoCapacity = selection.selected.length;
+  }
   for (const candidate of candidateResults) {
     if (!candidate) continue;
     if ("unavailableTicker" in candidate) {
@@ -603,6 +626,7 @@ export async function analyzePortfolio(input: {
       hasCandidateGap = true;
       continue;
     }
+    candidatesEligible += 1;
     ranked.push(candidate);
   }
 
@@ -657,6 +681,13 @@ export async function analyzePortfolio(input: {
     if (quantity <= 0) continue;
     const value = quantity * candidate.price;
     if (value < profile.minTradeNotional) continue;
+    // No token buys: a 1-share buy of a very expensive stock pays full
+    // ticket charges for a rounding-error position. Skip and count it so
+    // the funnel warning explains the absence.
+    if (!isTradableBuyQuantity(quantity)) {
+      buysSkippedTokenQuantity += 1;
+      continue;
+    }
     allocated += value;
     sectorWeights.set(sector, sectorValue + value);
     const baseCurrentValue = candidate.isExisting ? candidate.currentValue : 0;
@@ -701,6 +732,30 @@ export async function analyzePortfolio(input: {
   } else if (status === "partial") {
     warnings.push(
       "Partial preview: recommendations are based on the analysable holdings only and are provisional; excluded positions are listed in excludedHoldings with reasons.",
+    );
+  }
+
+  // Buy-candidate funnel + universe honesty. New-name buys only ever come
+  // from the fixed watchlist (never a whole-market search); say so, and
+  // explain absence of buys (no capacity / none eligible / truncated /
+  // token-quantity skips) instead of leaving a silent empty result.
+  warnings.push(
+    `Buy universe: eligible holdings plus a fixed ${universeSize}-stock watchlist for ${input.market} (not a whole-market search). ` +
+      `Candidates considered: ${candidatesConsidered} new names; eligible after score/confidence/coverage gates: ${candidatesEligible}` +
+      (candidatesSkippedNoCapacity > 0
+        ? `; ${candidatesSkippedNoCapacity} not scored because spendable purchase capacity is ₹0`
+        : "") +
+      (candidatesTruncated > 0
+        ? `; ${candidatesTruncated} truncated by the ${MAX_NEW_CANDIDATES}-candidate cap`
+        : "") +
+      (buysSkippedTokenQuantity > 0
+        ? `; ${buysSkippedTokenQuantity} eligible buy(s) skipped as single-share token trades`
+        : "") +
+      ".",
+  );
+  if (candidatesTruncated > 0) {
+    warnings.push(
+      `Candidate truncation: ${candidatesTruncated} watchlist name(s) beyond the ${MAX_NEW_CANDIDATES}-candidate cap were not scored this run (held tickers are filtered before the cap).`,
     );
   }
 
@@ -797,7 +852,7 @@ export async function analyzePortfolio(input: {
     status,
     blockedHoldings: dedupedExcluded.map((e) => e.ticker),
     excludedHoldings: dedupedExcluded,
-    rulesVersion: "portfolio-rules-v6",
+    rulesVersion: PORTFOLIO_RULES_VERSION,
     analysisFingerprint,
     riskProfile: input.riskProfile,
     market: input.market,

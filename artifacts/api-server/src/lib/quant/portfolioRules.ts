@@ -40,6 +40,9 @@ const MIN_BUY_ADJUSTED_SCORE = 55;
 /** New-name candidates scored per analysis (existing holdings are always scored separately). */
 export const MAX_NEW_CANDIDATES = 100;
 
+/** Bump when buy eligibility, candidate selection or sizing rules change. */
+export const PORTFOLIO_RULES_VERSION = "portfolio-rules-v7" as const;
+
 // --- Sell classification (pure; gated so thin evidence never forces a sale) ---
 
 export interface SellClassifierInput {
@@ -222,6 +225,42 @@ export function buyQuantity(input: {
   const headroom = Math.max(0, capValue - input.currentValue);
   const budget = Math.min(input.affordable, headroom);
   return Math.floor(budget / input.price);
+}
+
+/**
+ * Economic-sense guard for buys, mirroring the sell-side token-trade rule:
+ * a 1-share buy of a ₹5,491 stock clears the ₹500 notional yet is pure
+ * ticket-charge theatre. Require at least 2 shares. (Value ≥ minTradeNotional
+ * is enforced by the caller.) Returns true when the quantity is tradable.
+ */
+export function isTradableBuyQuantity(quantity: number): boolean {
+  return Number.isFinite(quantity) && quantity >= 2;
+}
+
+/**
+ * Select new-name candidates to score: drop tickers already held FIRST,
+ * then cap. (Previously the watchlist was sliced to 100 before filtering,
+ * so held names consumed slots and tail candidates were silently never
+ * scored — order-dependent candidate loss.) Returns the selected entries
+ * plus how many eligible candidates were truncated by the cap.
+ */
+export function selectNewCandidates<T extends { ticker: string }>(input: {
+  watchlist: readonly T[];
+  existingTickers: ReadonlySet<string>;
+  maxCandidates: number;
+}): { selected: T[]; truncatedCount: number; eligibleCount: number } {
+  const held = new Set(
+    [...input.existingTickers].map((ticker) => ticker.toUpperCase()),
+  );
+  const eligible = input.watchlist.filter(
+    (entry) => !held.has(entry.ticker.toUpperCase()),
+  );
+  const cap = Math.max(0, Math.floor(input.maxCandidates));
+  return {
+    selected: eligible.slice(0, cap),
+    truncatedCount: Math.max(0, eligible.length - cap),
+    eligibleCount: eligible.length,
+  };
 }
 
 export function isBuyEligible(score: {

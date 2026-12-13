@@ -7,10 +7,13 @@ import {
   calculatePurchaseCapacity,
   classifySell,
   isBuyEligible,
+  isTradableBuyQuantity,
   minStagedSellPositionValue,
   isWeakPortfolioCode,
   PORTFOLIO_PROFILES,
+  PORTFOLIO_RULES_VERSION,
   rankTickerCandidates,
+  selectNewCandidates,
   tickerResolutionCandidates,
 } from "../src/lib/quant/portfolioRules";
 
@@ -291,12 +294,63 @@ describe("portfolio rules", () => {
     const genuine = classifySell({
       ...base,
       adjustedScore: 39,
-      pnlPct: -40,
       quantity: 80,
       price: 81,
+      pnlPct: -40,
     });
     assert.equal(genuine.kind, "sell_fraction");
     if (genuine.kind === "sell_fraction")
       assert.equal(genuine.reasonCode, "WEAK_SCORE_STAGED_EXIT");
+  });
+
+  it("rejects single-share token buys but allows genuine quantities", () => {
+    assert.equal(isTradableBuyQuantity(0), false);
+    assert.equal(isTradableBuyQuantity(1), false);
+    assert.equal(isTradableBuyQuantity(2), true);
+    assert.equal(isTradableBuyQuantity(16), true);
+    assert.equal(isTradableBuyQuantity(Number.NaN), false);
+    // The motivating case: one HEROMOTOCO-like share clears ₹500 yet is
+    // ticket-charge theatre; buyQuantity itself stays a pure headroom cap.
+    assert.equal(
+      buyQuantity({
+        price: 5491,
+        affordable: 6000,
+        currentValue: 0,
+        projectedBaseValue: 162047,
+        maxPositionPct: 20,
+      }),
+      1,
+    );
+    assert.equal(isTradableBuyQuantity(1), false);
+    assert.equal(PORTFOLIO_RULES_VERSION, "portfolio-rules-v7");
+  });
+
+  it("filters held tickers before capping candidates (backfill, no silent loss)", () => {
+    const watchlist = [
+      { ticker: "A.NS" },
+      { ticker: "B.NS" },
+      { ticker: "C.NS" },
+      { ticker: "D.NS" },
+    ];
+    // B held: cap 2 must backfill to A,C (old slice-first order gave A only).
+    const backfilled = selectNewCandidates({
+      watchlist,
+      existingTickers: new Set(["B.NS"]),
+      maxCandidates: 2,
+    });
+    assert.deepEqual(
+      backfilled.selected.map((e) => e.ticker),
+      ["A.NS", "C.NS"],
+    );
+    assert.equal(backfilled.eligibleCount, 3);
+    assert.equal(backfilled.truncatedCount, 1);
+    // Case-insensitive held matching; zero cap truncates everything.
+    const zeroCap = selectNewCandidates({
+      watchlist,
+      existingTickers: new Set(["b.ns"]),
+      maxCandidates: 0,
+    });
+    assert.equal(zeroCap.selected.length, 0);
+    assert.equal(zeroCap.truncatedCount, 3);
   });
 });

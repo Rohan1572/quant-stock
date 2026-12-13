@@ -1184,6 +1184,12 @@ export default function Portfolio() {
                 Click a row&apos;s Why? to see the score, category and P&amp;L
                 evidence behind each action.
               </span>
+              <span>
+                Buy source: TOP_UP = your eligible holdings; NEW_CANDIDATE =
+                fixed watchlist only (see warnings for candidate counts) — not a
+                whole-market search. You may buy/sell different quantities than
+                recommended.
+              </span>
             </div>
             <Table>
               <TableHeader>

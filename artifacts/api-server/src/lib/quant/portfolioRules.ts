@@ -31,33 +31,20 @@ export const PORTFOLIO_PROFILES = {
   },
 } as const;
 
-// Yahoo symbols for holdings whose stored ticker does not resolve to any
-// price data. Older imports mapped these tickers incorrectly; the corrected
-// symbol is tried before excluding the holding.
-export const YAHOO_TICKER_CORRECTIONS: Record<string, string> = {
-  "BAJHFL.NS": "BAJAJHFL.NS",
-  "RAMAPHOS.NS": "RAMAPHO.NS",
-  "NSE.NS": "NSE.BO",
-};
-
 /**
- * Ordered probe list for a stored ticker that returned no usable price:
- * the known Yahoo correction (if any), then the other Indian listing of the
- * same symbol. Returns [] for non-Indian tickers.
+ * The other Indian listing of a ticker whose stored symbol returned no
+ * usable price (e.g. XYZ.NS when only XYZ.BO trades). Returns [] for
+ * non-Indian tickers.
  */
-export function tickerCorrectionCandidates(ticker: string): string[] {
+export function alternativeListingCandidates(ticker: string): string[] {
   const normalized = ticker.toUpperCase();
-  const corrected = YAHOO_TICKER_CORRECTIONS[normalized];
-  const candidates: string[] = [];
-  if (corrected) candidates.push(corrected);
   if (normalized.endsWith(".NS")) {
-    candidates.push(`${normalized.slice(0, -3)}.BO`);
-  } else if (normalized.endsWith(".BO")) {
-    candidates.push(`${normalized.slice(0, -3)}.NS`);
+    return [`${normalized.slice(0, -3)}.BO`];
   }
-  return [...new Set(candidates)].filter(
-    (candidate) => candidate !== normalized,
-  );
+  if (normalized.endsWith(".BO")) {
+    return [`${normalized.slice(0, -3)}.NS`];
+  }
+  return [];
 }
 
 /** One Yahoo search hit that could stand in for a holding's stored ticker. */
@@ -84,8 +71,8 @@ export function rankTickerCandidates(
 
 /**
  * Full ordered probe list when a stored ticker has no usable price:
- * ISIN search hits, the known Yahoo corrections, and finally the other
- * Indian listing. Deduped, stored ticker excluded.
+ * ISIN search hits first, then the other Indian listing. Deduped, stored
+ * ticker excluded.
  */
 export function tickerResolutionCandidates(input: {
   ticker: string;
@@ -95,7 +82,7 @@ export function tickerResolutionCandidates(input: {
   const stored = input.ticker.toUpperCase();
   return [
     ...rankTickerCandidates(input.searchCandidates),
-    ...tickerCorrectionCandidates(stored),
+    ...alternativeListingCandidates(stored),
   ].filter(
     (candidate, index, all) =>
       candidate !== stored && all.indexOf(candidate) === index,

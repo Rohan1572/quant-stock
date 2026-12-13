@@ -2,11 +2,11 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  alternativeListingCandidates,
   calculatePurchaseCapacity,
   isWeakPortfolioCode,
   PORTFOLIO_PROFILES,
   rankTickerCandidates,
-  tickerCorrectionCandidates,
   tickerResolutionCandidates,
 } from "../src/lib/quant/portfolioRules";
 
@@ -30,27 +30,13 @@ describe("portfolio rules", () => {
     );
   });
 
-  it("probes corrected Yahoo symbols for mis-mapped import tickers", () => {
-    assert.deepEqual(tickerCorrectionCandidates("BAJHFL.NS"), [
-      "BAJAJHFL.NS",
-      "BAJHFL.BO",
-    ]);
-    assert.deepEqual(tickerCorrectionCandidates("RAMAPHOS.NS"), [
-      "RAMAPHO.NS",
-      "RAMAPHOS.BO",
-    ]);
-    assert.deepEqual(tickerCorrectionCandidates("bajhfl.ns"), [
-      "BAJAJHFL.NS",
-      "BAJHFL.BO",
-    ]);
-  });
-
-  it("falls back to the other Indian listing for unmapped tickers", () => {
-    assert.deepEqual(tickerCorrectionCandidates("NSE.NS"), ["NSE.BO"]);
-    assert.deepEqual(tickerCorrectionCandidates("XYZ.NS"), ["XYZ.BO"]);
-    assert.deepEqual(tickerCorrectionCandidates("XYZ.BO"), ["XYZ.NS"]);
-    assert.deepEqual(tickerCorrectionCandidates("AAPL"), []);
-    assert.deepEqual(tickerCorrectionCandidates("BRK.B"), []);
+  it("falls back to the other Indian listing for unpriced tickers", () => {
+    assert.deepEqual(alternativeListingCandidates("NSE.NS"), ["NSE.BO"]);
+    assert.deepEqual(alternativeListingCandidates("XYZ.NS"), ["XYZ.BO"]);
+    assert.deepEqual(alternativeListingCandidates("XYZ.BO"), ["XYZ.NS"]);
+    assert.deepEqual(alternativeListingCandidates("xyz.ns"), ["XYZ.BO"]);
+    assert.deepEqual(alternativeListingCandidates("AAPL"), []);
+    assert.deepEqual(alternativeListingCandidates("BRK.B"), []);
   });
 
   it("ranks ISIN search hits with the NSE listing ahead of BSE", () => {
@@ -69,10 +55,10 @@ describe("portfolio rules", () => {
     assert.deepEqual(ranked, ["BAJAJHFL.NS", "BAJAJHFL.BO"]);
   });
 
-  it("resolves by ISIN hits, then corrections, then the other listing", () => {
+  it("resolves by ISIN hits, then the other listing", () => {
     assert.deepEqual(
       tickerResolutionCandidates({
-        ticker: "BAJHFL.NS",
+        ticker: "XYZ.NS",
         isin: "INE377Y01014",
         searchCandidates: [
           {
@@ -87,16 +73,16 @@ describe("portfolio rules", () => {
           },
         ],
       }),
-      ["BAJAJHFL.NS", "BAJAJHFL.BO", "BAJHFL.BO"],
+      ["BAJAJHFL.NS", "BAJAJHFL.BO", "XYZ.BO"],
     );
-    // No search hits: saved correction still rescues the Rama Phosphates typo.
+    // No search hits: the other Indian listing is the only probe left.
     assert.deepEqual(
       tickerResolutionCandidates({
-        ticker: "RAMAPHOS.NS",
+        ticker: "RAMAPHO.BO",
         isin: "INE809A01032",
         searchCandidates: [],
       }),
-      ["RAMAPHO.NS", "RAMAPHOS.BO"],
+      ["RAMAPHO.NS"],
     );
     // A BSE-only listing (NSE) resolves through its ISIN hit.
     assert.deepEqual(

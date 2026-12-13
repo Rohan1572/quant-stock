@@ -84,7 +84,7 @@ describe("score cache policy", () => {
     let persistedScore: string | null = null;
     let loggedError: unknown;
 
-    const result = await resolveScoreCache({
+    const result = await resolveScoreCache<string, string>({
       cached: staleCache,
       now: 1_000,
       ttlMs: 100,
@@ -148,7 +148,7 @@ describe("score cache policy", () => {
 
   it("persists successfully recomputed scores", async () => {
     let persistedScore: string | null = null;
-    const result = await resolveScoreCache({
+    const result = await resolveScoreCache<string, string>({
       cached: null,
       now: 1_000,
       ttlMs: 100,

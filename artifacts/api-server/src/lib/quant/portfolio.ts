@@ -33,12 +33,12 @@ interface PortfolioAction {
   rationale: string;
 }
 
-export type PortfolioAnalysisStatus = "complete" | "partial" | "blocked";
+type PortfolioAnalysisStatus = "complete" | "partial" | "blocked";
 
-export type ExcludedHoldingReason =
+type ExcludedHoldingReason =
   "missing_price" | "missing_score" | "candidate_data_unavailable";
 
-export interface ExcludedHolding {
+interface ExcludedHolding {
   ticker: string;
   reason: ExcludedHoldingReason;
 }
@@ -110,7 +110,7 @@ async function searchHoldingCandidates(
       });
     }
   } catch {
-    // Fall through to correction candidates.
+    // Fall through to the alternate-listing probe.
   }
   return candidates;
 }

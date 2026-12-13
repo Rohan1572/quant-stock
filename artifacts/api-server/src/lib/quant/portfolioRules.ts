@@ -31,6 +31,42 @@ export const PORTFOLIO_PROFILES = {
   },
 } as const;
 
+/** Minimum adjusted score (0-100) for a buy/top-up. 55 = low end of "positive". */
+const MIN_BUY_ADJUSTED_SCORE = 55;
+
+/** New-name candidates scored per analysis (existing holdings are always scored separately). */
+export const MAX_NEW_CANDIDATES = 100;
+
+/**
+ * Headroom-limited buy quantity. A new name may reach maxPosition; an existing
+ * holding may only be topped up to maxPosition. Never exceeds affordable/price.
+ */
+export function buyQuantity(input: {
+  price: number;
+  affordable: number;
+  currentValue: number;
+  projectedBaseValue: number;
+  maxPositionPct: number;
+}): number {
+  if (input.price <= 0 || input.affordable <= 0) return 0;
+  const capValue = (input.maxPositionPct / 100) * input.projectedBaseValue;
+  const headroom = Math.max(0, capValue - input.currentValue);
+  const budget = Math.min(input.affordable, headroom);
+  return Math.floor(budget / input.price);
+}
+
+export function isBuyEligible(score: {
+  adjustedScore: number;
+  confidence: number;
+  dataCoverage: number;
+}): boolean {
+  return (
+    score.adjustedScore >= MIN_BUY_ADJUSTED_SCORE &&
+    score.confidence >= 50 &&
+    score.dataCoverage >= 0.5
+  );
+}
+
 /**
  * The other Indian listing of a ticker whose stored symbol returned no
  * usable price (e.g. XYZ.NS when only XYZ.BO trades). Returns [] for

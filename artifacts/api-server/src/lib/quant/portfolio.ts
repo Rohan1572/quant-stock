@@ -2,6 +2,9 @@ import { getProfile, getScore, searchTickers } from "./engine";
 import { getWatchlist } from "./watchlists";
 import type { Market } from "./market";
 import {
+  buyQuantity,
+  isBuyEligible,
+  MAX_NEW_CANDIDATES,
   PORTFOLIO_PROFILES,
   tickerResolutionCandidates,
   type RiskProfile,
@@ -48,7 +51,7 @@ export interface PortfolioAnalysis {
   /** @deprecated Use excludedHoldings; kept for backward compatibility. */
   blockedHoldings: string[];
   excludedHoldings: ExcludedHolding[];
-  rulesVersion: "portfolio-rules-v1";
+  rulesVersion: "portfolio-rules-v2";
   analysisFingerprint: string;
   riskProfile: RiskProfile;
   market: Market;
@@ -334,6 +337,22 @@ export async function analyzePortfolio(input: {
     }
   }
 
+  const scoreByTicker = new Map(
+    positionScores
+      .filter((s) => s.score)
+      .map((s) => [s.position.ticker, s.score!]),
+  );
+  const remainingValueByTicker = new Map<string, number>();
+  for (const position of scoredPositions) {
+    const sold = actions
+      .filter((a) => a.ticker === position.ticker && a.side === "sell")
+      .reduce((sum, a) => sum + a.estimatedValue, 0);
+    remainingValueByTicker.set(
+      position.ticker,
+      Math.max(0, position.value - sold),
+    );
+  }
+
   saleProceeds = roundMoney(saleProceeds);
   const proceedsUsable =
     input.saleProceedsPolicy === "sale_proceeds_extra" ? saleProceeds : 0;
@@ -351,20 +370,42 @@ export async function analyzePortfolio(input: {
   const spendableProceeds = Math.max(0, proceedsUsable * 0.95);
 
   let allocated = 0;
-  const watchlist = getWatchlist(input.market).slice(0, 100);
+  const projectedBaseValue = openingValue + purchaseCapacity;
+  const watchlist = getWatchlist(input.market).slice(0, MAX_NEW_CANDIDATES);
   const existingTickers = new Set(positions.map((p) => p.ticker));
-  const ranked: Array<{
+  type BuyCandidate = {
     ticker: string;
     price: number;
     sector: string | null;
     score: number;
     confidence: number;
-  }> = [];
+    isExisting: boolean;
+    currentValue: number;
+    currentWeight: number;
+  };
+  const ranked: BuyCandidate[] = [];
+
+  // Existing holdings compete for top-ups on the same score gates as new names.
+  for (const position of scoredPositions) {
+    const score = scoreByTicker.get(position.ticker);
+    if (!score || !isBuyEligible(score)) continue;
+    ranked.push({
+      ticker: position.ticker,
+      price: position.price,
+      sector: position.sector,
+      score: score.adjustedScore,
+      confidence: score.confidence,
+      isExisting: true,
+      currentValue: remainingValueByTicker.get(position.ticker) ?? 0,
+      currentWeight:
+        openingValue > 0 ? (position.value / openingValue) * 100 : 0,
+    });
+  }
 
   const candidateResults = await batch(
     watchlist
       .filter((entry) => !existingTickers.has(entry.ticker))
-      .slice(0, 25),
+      .slice(0, MAX_NEW_CANDIDATES),
     5,
     async (entry) => {
       try {
@@ -375,8 +416,7 @@ export async function analyzePortfolio(input: {
         if (
           !profileData?.price ||
           profileData.price <= 0 ||
-          score.confidence < 50 ||
-          score.dataCoverage < 0.5
+          !isBuyEligible(score)
         )
           return null;
         return {
@@ -385,7 +425,10 @@ export async function analyzePortfolio(input: {
           sector: profileData.sector,
           score: score.adjustedScore,
           confidence: score.confidence,
-        };
+          isExisting: false,
+          currentValue: 0,
+          currentWeight: 0,
+        } satisfies BuyCandidate;
       } catch {
         return { unavailableTicker: entry.ticker };
       }
@@ -415,19 +458,18 @@ export async function analyzePortfolio(input: {
 
   const sectorWeights = new Map<string, number>();
   for (const position of scoredPositions) {
+    const remaining = remainingValueByTicker.get(position.ticker) ?? 0;
     sectorWeights.set(
       position.sector ?? "Unknown",
-      (sectorWeights.get(position.sector ?? "Unknown") ?? 0) + position.value,
+      (sectorWeights.get(position.sector ?? "Unknown") ?? 0) + remaining,
     );
   }
 
-  const targetCount = Math.min(
-    profile.midpoint,
-    ranked.length + scoredPositions.length,
-  );
+  const distinctBuyTickers = new Set(ranked.map((c) => c.ticker)).size;
+  const maxBuyActions = Math.min(profile.midpoint, distinctBuyTickers);
+  const maxGrossTurnover = (profile.maxTurnover / 100) * openingValue;
   for (const candidate of ranked) {
-    if (actions.filter((a) => a.side === "buy").length >= targetCount) break;
-    const maxGrossTurnover = (profile.maxTurnover / 100) * openingValue;
+    if (actions.filter((a) => a.side === "buy").length >= maxBuyActions) break;
     if (saleProceeds + allocated >= maxGrossTurnover) {
       warnings.push(
         "Profile gross-turnover limit reached; further buys remain unavailable.",
@@ -436,36 +478,49 @@ export async function analyzePortfolio(input: {
     }
     const sector = candidate.sector ?? "Unknown";
     const sectorValue = sectorWeights.get(sector) ?? 0;
-    const sectorWeight =
-      ((sectorValue + allocated) /
-        (openingValue + saleProceeds + freshCashBudget)) *
-      100;
-    if (sectorWeight >= profile.maxSector) continue;
+    const sectorCapValue = (profile.maxSector / 100) * projectedBaseValue;
+    const sectorHeadroom = Math.max(0, sectorCapValue - sectorValue);
 
-    const available = spendableFresh - allocated;
-    const proceedsAvailable = Math.max(0, spendableProceeds - allocated);
-    const affordable = available + proceedsAvailable;
-    const quantity = Math.floor(affordable / candidate.price);
+    const totalSpendable = spendableFresh + spendableProceeds;
+    const affordable = Math.max(
+      0,
+      Math.min(
+        totalSpendable - allocated,
+        sectorHeadroom,
+        maxGrossTurnover - saleProceeds - allocated,
+      ),
+    );
+    const quantity = buyQuantity({
+      price: candidate.price,
+      affordable,
+      currentValue: candidate.isExisting ? candidate.currentValue : 0,
+      projectedBaseValue,
+      maxPositionPct: profile.maxPosition,
+    });
     if (quantity <= 0) continue;
     const value = quantity * candidate.price;
-    if (value > affordable) continue;
     if (value < profile.minTradeNotional) continue;
     allocated += value;
+    sectorWeights.set(sector, sectorValue + value);
+    const baseCurrentValue = candidate.isExisting ? candidate.currentValue : 0;
+    const postWeight =
+      projectedBaseValue > 0
+        ? ((baseCurrentValue + value) / projectedBaseValue) * 100
+        : 0;
 
     actions.push({
       ticker: candidate.ticker,
       side: "buy",
       quantity,
       estimatedValue: roundMoney(value),
-      currentWeight: 0,
-      targetWeight: roundMoney(
-        Math.min(
-          profile.maxPosition,
-          (value / (openingValue + purchaseCapacity)) * 100,
-        ),
-      ),
-      reasonCodes: ["UNDERWEIGHT_CANDIDATE", "DETERMINISTIC_SCORE_RANK"],
-      rationale: "Eligible candidate ranked by adjusted score and confidence.",
+      currentWeight: roundMoney(candidate.currentWeight),
+      targetWeight: roundMoney(Math.min(profile.maxPosition, postWeight)),
+      reasonCodes: candidate.isExisting
+        ? ["TOP_UP_EXISTING_HOLDING", "DETERMINISTIC_SCORE_RANK"]
+        : ["NEW_CANDIDATE", "DETERMINISTIC_SCORE_RANK"],
+      rationale: candidate.isExisting
+        ? "Existing holding ranked by adjusted score; top up toward the profile position cap."
+        : "Eligible candidate ranked by adjusted score and confidence.",
     });
   }
 
@@ -512,7 +567,7 @@ export async function analyzePortfolio(input: {
     status,
     blockedHoldings: dedupedExcluded.map((e) => e.ticker),
     excludedHoldings: dedupedExcluded,
-    rulesVersion: "portfolio-rules-v1",
+    rulesVersion: "portfolio-rules-v2",
     analysisFingerprint,
     riskProfile: input.riskProfile,
     market: input.market,

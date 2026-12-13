@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 
 import {
   alternativeListingCandidates,
+  buyQuantity,
   calculatePurchaseCapacity,
+  isBuyEligible,
   isWeakPortfolioCode,
   PORTFOLIO_PROFILES,
   rankTickerCandidates,
@@ -109,5 +111,56 @@ describe("portfolio rules", () => {
     assert.equal(PORTFOLIO_PROFILES.balanced.maxTurnover, 100);
     assert.equal(PORTFOLIO_PROFILES.growth.maxTurnover, 100);
     assert.ok(PORTFOLIO_PROFILES.balanced.minTradeNotional >= 500);
+  });
+
+  it("requires a positive score for buys", () => {
+    assert.equal(
+      isBuyEligible({ adjustedScore: 55, confidence: 50, dataCoverage: 0.5 }),
+      true,
+    );
+    assert.equal(
+      isBuyEligible({ adjustedScore: 54.9, confidence: 90, dataCoverage: 0.9 }),
+      false,
+    );
+    assert.equal(
+      isBuyEligible({ adjustedScore: 90, confidence: 49, dataCoverage: 0.9 }),
+      false,
+    );
+  });
+
+  it("caps a buy at the remaining position headroom", () => {
+    // New name: 20% of 500k = 100k cap, but only 110k affordable -> 100 shares @1000.
+    assert.equal(
+      buyQuantity({
+        price: 1000,
+        affordable: 110000,
+        currentValue: 0,
+        projectedBaseValue: 500000,
+        maxPositionPct: 20,
+      }),
+      100,
+    );
+    // Existing holding: 90k already held, cap 100k -> only 10 more shares.
+    assert.equal(
+      buyQuantity({
+        price: 1000,
+        affordable: 110000,
+        currentValue: 90000,
+        projectedBaseValue: 500000,
+        maxPositionPct: 20,
+      }),
+      10,
+    );
+    // Already at/above cap: no top-up.
+    assert.equal(
+      buyQuantity({
+        price: 1000,
+        affordable: 110000,
+        currentValue: 100000,
+        projectedBaseValue: 500000,
+        maxPositionPct: 20,
+      }),
+      0,
+    );
   });
 });

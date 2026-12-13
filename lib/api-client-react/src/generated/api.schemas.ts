@@ -526,10 +526,15 @@ export interface PortfolioAction {
      */
   pnlPct?: number | null;
   /**
-     * Unrealised P&L on the full holding in account currency ((price - avgCost) × held quantity). Negative means a loss would be booked on sale, before charges/taxes.
+     * Unrealised P&L on the FULL holding in account currency ((price - avgCost) × held quantity). Context only — for a partial sale this is NOT the loss/gain that would book.
      * @nullable
      */
   pnlValue?: number | null;
+  /**
+     * What-if P&L that would book IF this exact sell quantity executed at the modelled price ((price - avgCost) × trade quantity), before charges/taxes. Sells only; null for buys/holds. The app never records a trade — holdings change only when the user saves/edits them — so this estimates the recommended quantity, it does not assert an execution.
+     * @nullable
+     */
+  bookedPnlValue?: number | null;
   /** Model-generated reasons/risks for the score. */
   explanation?: ScoreExplanation;
   /** Model risk flags for the ticker. */

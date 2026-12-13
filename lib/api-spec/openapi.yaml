@@ -1040,9 +1040,18 @@ components:
         pnlValue:
           type: [number, "null"]
           description: >-
-            Unrealised P&L on the full holding in account currency
-            ((price - avgCost) × held quantity). Negative means a loss would
-            be booked on sale, before charges/taxes.
+            Unrealised P&L on the FULL holding in account currency
+            ((price - avgCost) × held quantity). Context only — for a
+            partial sale this is NOT the loss/gain that would book.
+        bookedPnlValue:
+          type: [number, "null"]
+          description: >-
+            What-if P&L that would book IF this exact sell quantity executed
+            at the modelled price ((price - avgCost) × trade quantity),
+            before charges/taxes. Sells only; null for buys/holds. The app
+            never records a trade — holdings change only when the user
+            saves/edits them — so this estimates the recommended quantity,
+            it does not assert an execution.
         explanation:
           $ref: "#/components/schemas/ScoreExplanation"
           description: Model-generated reasons/risks for the score.

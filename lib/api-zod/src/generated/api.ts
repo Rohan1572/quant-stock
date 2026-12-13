@@ -219,7 +219,8 @@ export const AnalyzePortfolioResponse = zod.object({
   "price": zod.number().optional().describe('Market price used for valuation at analysis time.'),
   "avgCost": zod.number().nullish().describe('Holding average cost for sells/holds; null for new-name buys and when unavailable.'),
   "pnlPct": zod.number().nullish().describe('Unrealised P&L % vs average cost (sells/holds). Positive means in profit; drives the weak-sell fraction choice.'),
-  "pnlValue": zod.number().nullish().describe('Unrealised P&L on the full holding in account currency ((price - avgCost) × held quantity). Negative means a loss would be booked on sale, before charges/taxes.'),
+  "pnlValue": zod.number().nullish().describe('Unrealised P&L on the FULL holding in account currency ((price - avgCost) × held quantity). Context only — for a partial sale this is NOT the loss/gain that would book.'),
+  "bookedPnlValue": zod.number().nullish().describe('What-if P&L that would book IF this exact sell quantity executed at the modelled price ((price - avgCost) × trade quantity), before charges/taxes. Sells only; null for buys/holds. The app never records a trade — holdings change only when the user saves/edits them — so this estimates the recommended quantity, it does not assert an execution.'),
   "explanation": zod.object({
   "reasons": zod.array(zod.string()),
   "risks": zod.array(zod.string())

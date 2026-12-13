@@ -18,9 +18,14 @@ describe("market configuration", () => {
     const indiaWatchlist = getWatchlist("india");
     const usWatchlist = getWatchlist("us");
 
-    assert.equal(indiaWatchlist.length, 100);
+    // 101: Nifty-100 core plus NTPCGREEN (sector-mapped for portfolio caps).
+    assert.equal(indiaWatchlist.length, 101);
     assert.equal(usWatchlist.length, 25);
     assert.equal(getMarketWatchlistEntry("us", "AAPL")?.companyName, "Apple");
     assert.equal(getMarketWatchlistEntry("india", "AAPL"), undefined);
+    assert.equal(
+      getMarketWatchlistEntry("india", "NTPCGREEN.NS")?.sector,
+      "Energy",
+    );
   });
 });

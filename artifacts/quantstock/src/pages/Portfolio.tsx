@@ -46,6 +46,7 @@ interface ActionEvidence {
   avgCost?: number | null;
   pnlPct?: number | null;
   pnlValue?: number | null;
+  bookedPnlValue?: number | null;
   explanation?: { reasons: string[]; risks: string[] };
   riskFlags?: string[];
   topFactors?: Array<{ factor: string; direction: string; weight: number }>;
@@ -161,8 +162,8 @@ function ActionEvidenceDetail({
             >
               {formatSignedPct(action.pnlPct as number)}
             </span>{" "}
-            ({formatSignedMoney(action.pnlValue, currency)} on holding, before
-            charges/taxes)
+            ({formatSignedMoney(action.pnlValue, currency)} on full holding,
+            before charges/taxes)
           </span>
         )}
         {typeof action.currentWeight === "number" &&
@@ -1192,16 +1193,19 @@ export default function Portfolio() {
                   <TableHead>Quantity</TableHead>
                   <TableHead>Value</TableHead>
                   <TableHead>Score</TableHead>
-                  <TableHead>P&amp;L vs cost</TableHead>
+                  <TableHead>Books if sold*</TableHead>
+                  <TableHead>Holding P&amp;L</TableHead>
                   <TableHead>Reason</TableHead>
                   <TableHead />
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {((analysis as { actions?: unknown[] }).actions ?? [])
-                  .length === 0 || analysisStatus === "blocked" ? (
+                {(
+                  (analysis as { actions?: AnalysisAction[] }).actions ?? []
+                ).filter((a) => a.side !== "hold").length === 0 ||
+                analysisStatus === "blocked" ? (
                   <TableRow>
-                    <TableCell colSpan={8} className="text-center py-6">
+                    <TableCell colSpan={9} className="text-center py-6">
                       {analysisStatus === "blocked"
                         ? "No recommendations — analysis blocked (see above)."
                         : "No buy, sell, or trim actions triggered under current rules. With ₹0 fresh cash, buys also need modeled sale proceeds — add fresh cash or reassess after scores move."}
@@ -1214,94 +1218,126 @@ export default function Portfolio() {
                       actions: AnalysisAction[];
                     }
                   ).actions ?? []
-                ).map((action, index) => {
-                  const key = `${action.ticker}:${action.side}:${index}`;
-                  const isExpanded = expandedActions.has(key);
-                  const hasPnl =
-                    typeof action.pnlPct === "number" &&
-                    typeof action.price === "number";
-                  return (
-                    <Fragment key={key}>
-                      <TableRow>
-                        <TableCell className="font-mono">
-                          {action.ticker}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={sideBadgeVariant(action.side)}>
-                            {action.side}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>{action.quantity}</TableCell>
-                        <TableCell>
-                          {formatMoney(action.estimatedValue, analysisCurrency)}
-                        </TableCell>
-                        <TableCell>
-                          {typeof action.adjustedScore === "number" ? (
-                            <span
-                              className={`font-mono font-bold ${scoreTextClass(action.adjustedScore)}`}
-                              title={
-                                typeof action.overallScore === "number"
-                                  ? `Adjusted ${action.adjustedScore.toFixed(1)} · raw ${action.overallScore.toFixed(1)} · confidence ${Math.round(action.confidence ?? 0)}% · coverage ${Math.round((action.dataCoverage ?? 0) * 100)}%`
-                                  : undefined
-                              }
-                            >
-                              {action.adjustedScore.toFixed(1)}
-                            </span>
-                          ) : (
-                            "—"
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          {hasPnl ? (
-                            <span
-                              className={
-                                (action.pnlPct as number) >= 0
-                                  ? "text-buy"
-                                  : "text-sell"
-                              }
-                            >
-                              {formatSignedPct(action.pnlPct as number)}
-                              <span className="block text-[11px] text-muted-foreground">
+                )
+                  .filter((a) => a.side !== "hold")
+                  .map((action, index) => {
+                    const key = `${action.ticker}:${action.side}:${index}`;
+                    const isExpanded = expandedActions.has(key);
+                    const hasPnl =
+                      typeof action.pnlPct === "number" &&
+                      typeof action.price === "number";
+                    const hasBooked = typeof action.bookedPnlValue === "number";
+                    return (
+                      <Fragment key={key}>
+                        <TableRow>
+                          <TableCell className="font-mono">
+                            {action.ticker}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant={sideBadgeVariant(action.side)}>
+                              {action.side}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>{action.quantity}</TableCell>
+                          <TableCell>
+                            {formatMoney(
+                              action.estimatedValue,
+                              analysisCurrency,
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            {typeof action.adjustedScore === "number" ? (
+                              <span
+                                className={`font-mono font-bold ${scoreTextClass(action.adjustedScore)}`}
+                                title={
+                                  typeof action.overallScore === "number"
+                                    ? `Adjusted ${action.adjustedScore.toFixed(1)} · raw ${action.overallScore.toFixed(1)} · confidence ${Math.round(action.confidence ?? 0)}% · coverage ${Math.round((action.dataCoverage ?? 0) * 100)}%`
+                                    : undefined
+                                }
+                              >
+                                {action.adjustedScore.toFixed(1)}
+                              </span>
+                            ) : (
+                              "—"
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            {hasBooked ? (
+                              <span
+                                className={
+                                  (action.bookedPnlValue as number) >= 0
+                                    ? "text-buy"
+                                    : "text-sell"
+                                }
+                                title="What-if: P&L that would book if exactly this quantity sold at the modelled price, before charges/taxes. The app does not execute or record trades."
+                              >
                                 {formatSignedMoney(
-                                  action.pnlValue,
+                                  action.bookedPnlValue,
                                   analysisCurrency,
                                 )}
                               </span>
-                            </span>
-                          ) : (
-                            "—"
-                          )}
-                        </TableCell>
-                        <TableCell>{action.rationale}</TableCell>
-                        <TableCell>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            aria-expanded={isExpanded}
-                            aria-label={`Why ${action.ticker}?`}
-                            onClick={() => toggleActionDetail(key)}
-                          >
-                            Why?
-                            {isExpanded ? (
-                              <ChevronUp className="ml-1 h-3 w-3" />
                             ) : (
-                              <ChevronDown className="ml-1 h-3 w-3" />
+                              "—"
                             )}
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                      {isExpanded && (
-                        <TableRow>
-                          <TableCell colSpan={8}>
-                            <ActionEvidenceDetail action={action} />
+                          </TableCell>
+                          <TableCell>
+                            {hasPnl ? (
+                              <span
+                                className={
+                                  (action.pnlPct as number) >= 0
+                                    ? "text-buy"
+                                    : "text-sell"
+                                }
+                              >
+                                {formatSignedPct(action.pnlPct as number)}
+                                <span className="block text-[11px] text-muted-foreground">
+                                  {formatSignedMoney(
+                                    action.pnlValue,
+                                    analysisCurrency,
+                                  )}
+                                </span>
+                              </span>
+                            ) : (
+                              "—"
+                            )}
+                          </TableCell>
+                          <TableCell>{action.rationale}</TableCell>
+                          <TableCell>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              aria-expanded={isExpanded}
+                              aria-label={`Why ${action.ticker}?`}
+                              onClick={() => toggleActionDetail(key)}
+                            >
+                              Why?
+                              {isExpanded ? (
+                                <ChevronUp className="ml-1 h-3 w-3" />
+                              ) : (
+                                <ChevronDown className="ml-1 h-3 w-3" />
+                              )}
+                            </Button>
                           </TableCell>
                         </TableRow>
-                      )}
-                    </Fragment>
-                  );
-                })}
+                        {isExpanded && (
+                          <TableRow>
+                            <TableCell colSpan={9}>
+                              <ActionEvidenceDetail action={action} />
+                            </TableCell>
+                          </TableRow>
+                        )}
+                      </Fragment>
+                    );
+                  })}
               </TableBody>
             </Table>
+            <p className="text-[11px] text-muted-foreground">
+              * “Books if sold” is a what-if on the recommended quantity at the
+              modelled price, before charges/taxes. This app never executes or
+              records trades — your saved holdings are the record, and you may
+              buy/sell different quantities than recommended. Edit or re-upload
+              your holdings after any trade, then reassess.
+            </p>
             {(() => {
               const held = (
                 (analysis as { actions: AnalysisAction[] }).actions ?? []
@@ -1310,11 +1346,13 @@ export default function Portfolio() {
               return (
                 <div className="space-y-2">
                   <p className="text-sm font-semibold">
-                    Held positions — no action triggered
+                    Held positions — scored, no sell gate fired
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    These holdings were scored but no buy/sell gate fired.
-                    Expand a row to see why (or why not).
+                    Every analysable holding appears here or in the table above.
+                    Expand a row to see its score and which gate held it (thin
+                    evidence, inside the no-trade band, or below the minimum
+                    trade value).
                   </p>
                   <Table>
                     <TableHeader>

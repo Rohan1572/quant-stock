@@ -133,6 +133,11 @@ export const WATCHLIST: WatchlistEntry[] = [
   { ticker: "IOC.NS", companyName: "Indian Oil Corporation", sector: ENERGY },
   { ticker: "COALINDIA.NS", companyName: "Coal India", sector: ENERGY },
   {
+    ticker: "NTPCGREEN.NS",
+    companyName: "NTPC Green Energy",
+    sector: ENERGY,
+  },
+  {
     ticker: "POWERGRID.NS",
     companyName: "Power Grid Corporation",
     sector: UTILITIES,

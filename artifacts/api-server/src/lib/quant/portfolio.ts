@@ -54,10 +54,18 @@ interface PortfolioActionEvidence {
   /** Unrealised P&L % vs average cost (sells/holds). */
   pnlPct?: number | null;
   /**
-   * Unrealised P&L on the full holding ((price - avgCost) × held qty).
-   * Negative means a loss would be booked on sale, before charges/taxes.
+   * Unrealised P&L on the FULL holding ((price - avgCost) × held qty).
+   * Context only — for a partial sale this is NOT the loss/gain that books.
    */
   pnlValue?: number | null;
+  /**
+   * What-if P&L that would book IF this exact sell quantity executed at the
+   * modelled price ((price - avgCost) × trade qty), before charges/taxes.
+   * Sells only; null/absent for buys and holds. The app never records a
+   * trade — holdings change only when the user saves/edits them — so this
+   * is an estimate for the recommended quantity, not a booked result.
+   */
+  bookedPnlValue?: number | null;
   /** Model-generated reasons/risks for the score. */
   explanation?: { reasons: string[]; risks: string[] };
   /** Model risk flags for the ticker. */
@@ -116,7 +124,7 @@ export interface PortfolioAnalysis {
   /** @deprecated Use excludedHoldings; kept for backward compatibility. */
   blockedHoldings: string[];
   excludedHoldings: ExcludedHolding[];
-  rulesVersion: "portfolio-rules-v5";
+  rulesVersion: "portfolio-rules-v6";
   analysisFingerprint: string;
   riskProfile: RiskProfile;
   market: Market;
@@ -331,6 +339,12 @@ export async function analyzePortfolio(input: {
       reasonCodes: [reasonCode],
       rationale,
       ...evidence,
+      // P&L on THIS trade quantity at the modelled price — distinct from the
+      // holding-level pnlValue in evidence. What-if only: nothing is booked
+      // or recorded by the app; the user's saved holdings are the truth.
+      bookedPnlValue: roundMoney(
+        (position.price - position.avgCost) * quantity,
+      ),
     });
     saleProceeds += quantity * position.price;
   };
@@ -414,8 +428,9 @@ export async function analyzePortfolio(input: {
         ),
       );
       if (
-        quantity > 0 &&
-        quantity * position.price >= profile.minTradeNotional
+        quantity >= 2 &&
+        quantity * position.price >= profile.minTradeNotional &&
+        quantity >= Math.ceil(0.05 * position.quantity)
       ) {
         pushSell(
           position,
@@ -431,23 +446,29 @@ export async function analyzePortfolio(input: {
       }
       continue;
     }
-    // kind === "hold": surface the old rounding diagnostic, stay silent otherwise.
-    if (
-      weight > profile.maxPosition + profile.band &&
-      decision.reasonCode !== "BELOW_MIN_TRADE"
-    ) {
-      actions.push({
-        ticker: position.ticker,
-        side: "hold",
-        quantity: 0,
-        estimatedValue: 0,
-        currentWeight: roundMoney(weight),
-        targetWeight: roundMoney(Math.min(profile.maxPosition, weight)),
-        reasonCodes: ["NO_TRADE_THRESHOLD"],
-        rationale: "Whole-share rounding leaves no actionable trim.",
-        ...sellEvidence,
-      });
-    }
+    // kind === "hold": emit an honest scored-hold row for EVERY analysable
+    // position (not just the concentration-rounding case) so the UI's held
+    // scoreboard is complete. The classifier reasonCode says which gate
+    // held it. Holds carry no quantity/value and book nothing.
+    actions.push({
+      ticker: position.ticker,
+      side: "hold",
+      quantity: 0,
+      estimatedValue: 0,
+      currentWeight: roundMoney(weight),
+      targetWeight: roundMoney(
+        weight > profile.maxPosition + profile.band
+          ? Math.min(profile.maxPosition, weight)
+          : weight,
+      ),
+      reasonCodes: [decision.reasonCode],
+      rationale:
+        decision.reasonCode === "BELOW_MIN_TRADE"
+          ? "No trade: any slice would fall below the minimum trade value."
+          : "No sell gate fired at current score, weight and evidence.",
+      ...sellEvidence,
+      bookedPnlValue: null,
+    });
   }
 
   const scoreByTicker = new Map(
@@ -526,6 +547,7 @@ export async function analyzePortfolio(input: {
         pnlValue: roundMoney(
           (position.price - position.avgCost) * position.quantity,
         ),
+        bookedPnlValue: null,
       }),
     });
   }
@@ -561,6 +583,7 @@ export async function analyzePortfolio(input: {
             avgCost: null,
             pnlPct: null,
             pnlValue: null,
+            bookedPnlValue: null,
           }),
         } satisfies BuyCandidate;
       } catch {
@@ -681,10 +704,63 @@ export async function analyzePortfolio(input: {
     );
   }
 
+  // Sector honesty: positions with no mapped sector are bucketed "Unknown"
+  // and never counted toward a real sector cap. Surface it when material so
+  // a buy sized against an incomplete sector map is visibly caveated.
+  const unknownSectorValue = sectorWeights.get("Unknown") ?? 0;
+  if (
+    unknownSectorValue > 0 &&
+    bookValue > 0 &&
+    unknownSectorValue / bookValue > 0.05
+  ) {
+    warnings.push(
+      `Sector map incomplete: ${Math.round((unknownSectorValue / bookValue) * 100)}% of the book has no mapped sector (bucketed "Unknown" and excluded from sector-cap headroom). Treat sector-cap compliance as provisional.`,
+    );
+  }
+
+  // Post-trade drift: caps were checked on the pre-trade book; sells shrink
+  // the denominator, so verify no name/sector breaches its cap post-trade.
+  const postTradeBook = Math.max(0, bookValue - saleProceeds + allocated);
+  if (postTradeBook > 0) {
+    const postValueByTicker = new Map<string, number>();
+    for (const position of scoredPositions) {
+      postValueByTicker.set(
+        position.ticker,
+        remainingValueByTicker.get(position.ticker) ?? 0,
+      );
+    }
+    for (const action of actions) {
+      if (action.side !== "buy") continue;
+      postValueByTicker.set(
+        action.ticker,
+        (postValueByTicker.get(action.ticker) ?? 0) + action.estimatedValue,
+      );
+    }
+    for (const [ticker, value] of postValueByTicker) {
+      const weight = (value / postTradeBook) * 100;
+      if (weight > profile.maxPosition) {
+        warnings.push(
+          `${ticker} would be ${weight.toFixed(1)}% of the post-trade book, above the ${profile.maxPosition}% single-name cap (caps are checked pre-trade; sells shrink the denominator).`,
+        );
+      }
+    }
+    for (const [sector, value] of sectorWeights) {
+      if (sector === "Unknown") continue;
+      const weight = (value / postTradeBook) * 100;
+      if (weight > profile.maxSector) {
+        warnings.push(
+          `Sector ${sector} would be ${weight.toFixed(1)}% of the post-trade book, above the ${profile.maxSector}% sector cap.`,
+        );
+      }
+    }
+  }
+
   // A complete analysis with no trades is a valid result (every holding held
   // under the evidence gates) — say so explicitly, especially at ₹0 fresh
-  // cash where an empty table otherwise reads like a broken run.
-  if (actions.length === 0 && status !== "blocked") {
+  // cash where an empty table otherwise reads like a broken run. Hold rows
+  // are diagnostics, not trades, so they don't suppress this message.
+  const tradeActions = actions.filter((a) => a.side !== "hold");
+  if (tradeActions.length === 0 && status !== "blocked") {
     warnings.push(
       freshCashBudget <= 0
         ? "No buy, sell, or trim actions triggered: no holding met a sell gate, and with ₹0 fresh cash there is no purchase capacity. Add fresh cash, or reassess after scores/prices move."
@@ -721,7 +797,7 @@ export async function analyzePortfolio(input: {
     status,
     blockedHoldings: dedupedExcluded.map((e) => e.ticker),
     excludedHoldings: dedupedExcluded,
-    rulesVersion: "portfolio-rules-v5",
+    rulesVersion: "portfolio-rules-v6",
     analysisFingerprint,
     riskProfile: input.riskProfile,
     market: input.market,

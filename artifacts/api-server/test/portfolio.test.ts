@@ -265,5 +265,38 @@ describe("portfolio rules", () => {
       }).kind,
       "hold",
     );
+    // No token trades (v6): a 1-share staged slice escalates to a full dust
+    // exit instead of a fractional "action". COCHINSHIP-like: 4 shares @1124
+    // = ₹4,496 clears the ₹2,000 staged minimum, but floor(4*0.25) = 1 share.
+    const token = classifySell({
+      ...base,
+      adjustedScore: 35,
+      pnlPct: -22,
+      quantity: 4,
+      price: 1124,
+    });
+    assert.equal(token.kind, "exit_all");
+    if (token.kind === "exit_all")
+      assert.equal(token.reasonCode, "MICRO_POSITION_EXIT");
+    // MAZDOCK-like: 5 shares @1918, weak + loss -> floor(5*0.25)=1 -> escalate.
+    const token2 = classifySell({
+      ...base,
+      adjustedScore: 38,
+      pnlPct: -23,
+      quantity: 5,
+      price: 1918,
+    });
+    assert.equal(token2.kind, "exit_all");
+    // Genuine staged exit still works: NTPCGREEN-like 80 shares -> 20.
+    const genuine = classifySell({
+      ...base,
+      adjustedScore: 39,
+      pnlPct: -40,
+      quantity: 80,
+      price: 81,
+    });
+    assert.equal(genuine.kind, "sell_fraction");
+    if (genuine.kind === "sell_fraction")
+      assert.equal(genuine.reasonCode, "WEAK_SCORE_STAGED_EXIT");
   });
 });

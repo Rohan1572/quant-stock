@@ -82,6 +82,8 @@ const WEAK_LOSS_SELL_FRACTION = 0.25;
  */
 const MIN_STAGED_SELL_WEIGHT_PCT = 1;
 const MIN_STAGED_SELL_POSITION_VALUE = 500;
+/** A staged slice below this share of the position is a token trade, not an exit stage. */
+const MIN_STAGED_SELL_FRACTION_OF_POSITION = 0.1;
 /** Max weight a severe trim may remove in one run (then reassess). */
 const MAX_SEVERE_TRIM_PP = 15;
 
@@ -133,8 +135,24 @@ function weakSell(input: SellClassifierInput): SellClassification {
     ? WEAK_PROFIT_SELL_FRACTION
     : WEAK_LOSS_SELL_FRACTION;
   const qty = Math.floor(input.quantity * fraction);
-  const meetsMin = qty > 0 && qty * input.price >= input.minTradeNotional;
-  if (!meetsMin) return { kind: "hold", reasonCode: "BELOW_MIN_TRADE" };
+  // No token trades: a staged slice must clear the rupee minimum, at least
+  // 10% of the position, and never be a single share. Selling 1 of 4 shares
+  // pays full ticket charges to keep 75% of a weak name — the fractional
+  // exit is theatre. Sub-threshold slices escalate to the dust decision
+  // (full exit) when the position itself clears the trade notional.
+  const meetsMin =
+    qty >= 2 &&
+    qty * input.price >= input.minTradeNotional &&
+    qty >= Math.ceil(MIN_STAGED_SELL_FRACTION_OF_POSITION * input.quantity);
+  if (!meetsMin) {
+    if (positionValue >= input.minTradeNotional)
+      return {
+        kind: "exit_all",
+        reasonCode: "MICRO_POSITION_EXIT",
+        targetWeightPct: 0,
+      };
+    return { kind: "hold", reasonCode: "BELOW_MIN_TRADE" };
+  }
   return {
     kind: "sell_fraction",
     fraction,

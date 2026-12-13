@@ -52,7 +52,7 @@ export interface PortfolioAnalysis {
   /** @deprecated Use excludedHoldings; kept for backward compatibility. */
   blockedHoldings: string[];
   excludedHoldings: ExcludedHolding[];
-  rulesVersion: "portfolio-rules-v4";
+  rulesVersion: "portfolio-rules-v5";
   analysisFingerprint: string;
   riskProfile: RiskProfile;
   market: Market;
@@ -308,7 +308,9 @@ export async function analyzePortfolio(input: {
         weight,
         Math.floor(position.quantity),
         decision.reasonCode,
-        "Poor adjusted score with sufficient confidence and coverage; full exit modeled.",
+        decision.reasonCode === "MICRO_POSITION_EXIT"
+          ? "Weak score on a micro-position below the staged-sell threshold: exit in full rather than staging a sub-economic fraction."
+          : "Poor adjusted score with sufficient confidence and coverage; full exit modeled.",
         0,
       );
       continue;
@@ -580,6 +582,17 @@ export async function analyzePortfolio(input: {
     );
   }
 
+  // A complete analysis with no trades is a valid result (every holding held
+  // under the evidence gates) — say so explicitly, especially at ₹0 fresh
+  // cash where an empty table otherwise reads like a broken run.
+  if (actions.length === 0 && status !== "blocked") {
+    warnings.push(
+      freshCashBudget <= 0
+        ? "No buy, sell, or trim actions triggered: no holding met a sell gate, and with ₹0 fresh cash there is no purchase capacity. Add fresh cash, or reassess after scores/prices move."
+        : "No buy, sell, or trim actions triggered: every holding was held under the current evidence gates and no buy cleared its gates within budget.",
+    );
+  }
+
   const freshUsed = Math.min(allocated, spendableFresh);
   const proceedsUsed = Math.max(0, allocated - freshUsed);
   warnings.push(
@@ -601,7 +614,7 @@ export async function analyzePortfolio(input: {
     status,
     blockedHoldings: dedupedExcluded.map((e) => e.ticker),
     excludedHoldings: dedupedExcluded,
-    rulesVersion: "portfolio-rules-v4",
+    rulesVersion: "portfolio-rules-v5",
     analysisFingerprint,
     riskProfile: input.riskProfile,
     market: input.market,

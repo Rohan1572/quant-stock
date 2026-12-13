@@ -72,10 +72,24 @@ export type SellClassification =
 
 const WEAK_PROFIT_SELL_FRACTION = 0.5;
 const WEAK_LOSS_SELL_FRACTION = 0.25;
-/** Staged weak-score sells only apply to real positions, not micro-holdings. */
-const MIN_STAGED_SELL_POSITION_VALUE = 10000;
+/**
+ * Staged weak-score sells only apply to real positions, not micro-holdings.
+ * The threshold scales with the book (1% of book value) instead of a fixed
+ * ₹10,000: on a small, fragmented book a fixed rupee gate blocks every
+ * weak-name sale and the review recommends nothing, while on a large book
+ * 1% is still a genuine position. The absolute floor is the profile's
+ * minTradeNotional (₹500), so a staged slice is always a real trade.
+ */
+const MIN_STAGED_SELL_WEIGHT_PCT = 1;
+const MIN_STAGED_SELL_POSITION_VALUE = 500;
 /** Max weight a severe trim may remove in one run (then reassess). */
 const MAX_SEVERE_TRIM_PP = 15;
+
+/** Minimum position value for a staged (fractional) weak-score sell. */
+export function minStagedSellPositionValue(bookValue: number): number {
+  const scaled = (MIN_STAGED_SELL_WEIGHT_PCT / 100) * Math.max(bookValue, 0);
+  return Math.max(MIN_STAGED_SELL_POSITION_VALUE, scaled);
+}
 
 function isConfirmedPoor(input: SellClassifierInput): boolean {
   return (
@@ -98,8 +112,22 @@ function isWinner(input: SellClassifierInput): boolean {
 }
 
 function weakSell(input: SellClassifierInput): SellClassification {
-  if (input.quantity * input.price < MIN_STAGED_SELL_POSITION_VALUE)
-    return { kind: "hold", reasonCode: "NO_TRADE_THRESHOLD" };
+  const positionValue = input.quantity * input.price;
+  const stagedMinimum = minStagedSellPositionValue(input.bookValue);
+  if (positionValue < stagedMinimum) {
+    // Dust position: a staged fraction would be sub-economic (a quarter of a
+    // ₹1,500 line, or 0 shares of a 1-share line). If the evidence is weak
+    // enough to stage-sell a larger line, clean the dust line up in full —
+    // one exit, one set of charges, proceeds available for redeployment.
+    // Below the trade notional even a full exit is not worth modelling.
+    if (positionValue < input.minTradeNotional)
+      return { kind: "hold", reasonCode: "BELOW_MIN_TRADE" };
+    return {
+      kind: "exit_all",
+      reasonCode: "MICRO_POSITION_EXIT",
+      targetWeightPct: 0,
+    };
+  }
   const inProfit = input.pnlPct > 0;
   const fraction = inProfit
     ? WEAK_PROFIT_SELL_FRACTION

@@ -7,6 +7,7 @@ import {
   calculatePurchaseCapacity,
   classifySell,
   isBuyEligible,
+  minStagedSellPositionValue,
   isWeakPortfolioCode,
   PORTFOLIO_PROFILES,
   rankTickerCandidates,
@@ -213,12 +214,47 @@ describe("portfolio rules", () => {
     assert.equal(severe.kind, "trim_to_weight");
     if (severe.kind === "trim_to_weight")
       assert.equal(severe.targetWeightPct, 38);
-    // Micro-position weak-score sell -> hold (below staged minimum).
+    // Staged-sell minimum scales with the book (1%, floored at ₹500) instead
+    // of a fixed ₹10,000 that silenced every weak sale on a small book.
+    assert.equal(minStagedSellPositionValue(200000), 2000);
+    assert.equal(minStagedSellPositionValue(167690), 1676.9);
+    assert.equal(minStagedSellPositionValue(20000), 500);
+    assert.equal(minStagedSellPositionValue(0), 500);
+    // Weak micro-position (>= ₹500, below the staged minimum) -> full exit.
+    const micro = classifySell({
+      ...base,
+      adjustedScore: 40,
+      quantity: 15,
+      price: 100,
+    });
+    assert.equal(micro.kind, "exit_all");
+    if (micro.kind === "exit_all")
+      assert.equal(micro.reasonCode, "MICRO_POSITION_EXIT");
+    // Dust below the trade notional -> hold (not worth modelling an exit).
     assert.equal(
       classifySell({ ...base, adjustedScore: 40, quantity: 4, price: 100 })
         .kind,
       "hold",
     );
+    // Boundary on a ₹1.68L book: ₹1,500 line still exits in full; ₹2,000 stages.
+    const scaled = classifySell({
+      ...base,
+      adjustedScore: 40,
+      pnlPct: -5,
+      quantity: 15,
+      price: 100,
+      bookValue: 167690,
+    });
+    assert.equal(scaled.kind, "exit_all"); // 1500 < 1676.9 staged minimum
+    const staged = classifySell({
+      ...base,
+      adjustedScore: 40,
+      pnlPct: -5,
+      quantity: 20,
+      price: 100,
+      bookValue: 167690,
+    });
+    assert.equal(staged.kind, "sell_fraction"); // 2000 >= 1676.9
     // Tiny position: fraction rounds below min notional -> hold.
     assert.equal(
       classifySell({

@@ -947,6 +947,16 @@ export default function Portfolio() {
                 </TableRow>
               </TableHeader>
               <TableBody>
+                {((analysis as { actions?: unknown[] }).actions ?? [])
+                  .length === 0 || analysisStatus === "blocked" ? (
+                  <TableRow>
+                    <TableCell colSpan={5} className="text-center py-6">
+                      {analysisStatus === "blocked"
+                        ? "No recommendations — analysis blocked (see above)."
+                        : "No buy, sell, or trim actions triggered under current rules. With ₹0 fresh cash, buys also need modeled sale proceeds — add fresh cash or reassess after scores move."}
+                    </TableCell>
+                  </TableRow>
+                ) : null}
                 {(
                   (
                     analysis as {

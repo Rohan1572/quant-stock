@@ -72,6 +72,10 @@ export type SellClassification =
 
 const WEAK_PROFIT_SELL_FRACTION = 0.5;
 const WEAK_LOSS_SELL_FRACTION = 0.25;
+/** Staged weak-score sells only apply to real positions, not micro-holdings. */
+const MIN_STAGED_SELL_POSITION_VALUE = 10000;
+/** Max weight a severe trim may remove in one run (then reassess). */
+const MAX_SEVERE_TRIM_PP = 15;
 
 function isConfirmedPoor(input: SellClassifierInput): boolean {
   return (
@@ -94,6 +98,8 @@ function isWinner(input: SellClassifierInput): boolean {
 }
 
 function weakSell(input: SellClassifierInput): SellClassification {
+  if (input.quantity * input.price < MIN_STAGED_SELL_POSITION_VALUE)
+    return { kind: "hold", reasonCode: "NO_TRADE_THRESHOLD" };
   const inProfit = input.pnlPct > 0;
   const fraction = inProfit
     ? WEAK_PROFIT_SELL_FRACTION
@@ -113,7 +119,9 @@ function weakSell(input: SellClassifierInput): SellClassification {
 
 function severeSell(input: SellClassifierInput): SellClassification {
   const winner = isWinner(input);
-  const target = winner ? input.winnerCapPct : input.maxPositionPct;
+  const cap = winner ? input.winnerCapPct : input.maxPositionPct;
+  // Stage the exit: never remove more than MAX_SEVERE_TRIM_PP in one run.
+  const target = Math.max(cap, input.weightPct - MAX_SEVERE_TRIM_PP);
   if (input.weightPct <= target)
     return { kind: "hold", reasonCode: "NO_TRADE_THRESHOLD" };
   return {

@@ -197,14 +197,14 @@ describe("portfolio rules", () => {
       classifySell({ ...base, adjustedScore: 40, confidence: 30 }).kind,
       "hold",
     );
-    // Winner at 53% -> trim to winner cap, not the 20% cap.
+    // Winner at 53% -> staged trim toward winner cap (max 15pp per run).
     const winner = classifySell({ ...base, weightPct: 53 });
     assert.equal(winner.kind, "trim_to_weight");
     if (winner.kind === "trim_to_weight") {
-      assert.equal(winner.targetWeightPct, 35);
+      assert.equal(winner.targetWeightPct, 38);
       assert.equal(winner.reasonCode, "WINNER_CONCENTRATION_CAP");
     }
-    // Non-winner at 53% -> severe trim to profile cap.
+    // Non-winner at 53% -> staged severe trim (53-15=38), not straight to 20%.
     const severe = classifySell({
       ...base,
       weightPct: 53,
@@ -212,7 +212,13 @@ describe("portfolio rules", () => {
     });
     assert.equal(severe.kind, "trim_to_weight");
     if (severe.kind === "trim_to_weight")
-      assert.equal(severe.targetWeightPct, 20);
+      assert.equal(severe.targetWeightPct, 38);
+    // Micro-position weak-score sell -> hold (below staged minimum).
+    assert.equal(
+      classifySell({ ...base, adjustedScore: 40, quantity: 4, price: 100 })
+        .kind,
+      "hold",
+    );
     // Tiny position: fraction rounds below min notional -> hold.
     assert.equal(
       classifySell({

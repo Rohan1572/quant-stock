@@ -52,7 +52,7 @@ export interface PortfolioAnalysis {
   /** @deprecated Use excludedHoldings; kept for backward compatibility. */
   blockedHoldings: string[];
   excludedHoldings: ExcludedHolding[];
-  rulesVersion: "portfolio-rules-v3";
+  rulesVersion: "portfolio-rules-v4";
   analysisFingerprint: string;
   riskProfile: RiskProfile;
   market: Market;
@@ -403,7 +403,9 @@ export async function analyzePortfolio(input: {
   const spendableProceeds = Math.max(0, proceedsUsable * 0.95);
 
   let allocated = 0;
-  const projectedBaseValue = openingValue + purchaseCapacity;
+  // Buy headroom is measured against the analysable book (same denominator
+  // as sells) so spending proceeds cannot inflate a position past its cap.
+  const projectedBaseValue = Math.max(bookValue, 0);
   const watchlist = getWatchlist(input.market).slice(0, MAX_NEW_CANDIDATES);
   const existingTickers = new Set(positions.map((p) => p.ticker));
   type BuyCandidate = {
@@ -430,8 +432,7 @@ export async function analyzePortfolio(input: {
       confidence: score.confidence,
       isExisting: true,
       currentValue: remainingValueByTicker.get(position.ticker) ?? 0,
-      currentWeight:
-        openingValue > 0 ? (position.value / openingValue) * 100 : 0,
+      currentWeight: bookValue > 0 ? (position.value / bookValue) * 100 : 0,
     });
   }
 
@@ -600,7 +601,7 @@ export async function analyzePortfolio(input: {
     status,
     blockedHoldings: dedupedExcluded.map((e) => e.ticker),
     excludedHoldings: dedupedExcluded,
-    rulesVersion: "portfolio-rules-v3",
+    rulesVersion: "portfolio-rules-v4",
     analysisFingerprint,
     riskProfile: input.riskProfile,
     market: input.market,

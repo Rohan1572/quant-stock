@@ -50,6 +50,15 @@ interface PortfolioResponse {
   currency: "INR" | "USD";
 }
 
+function withClientIds(
+  holdings: ParsedPortfolioHolding[],
+): ParsedPortfolioHolding[] {
+  return holdings.map((holding, index) => ({
+    ...holding,
+    clientId: holding.clientId ?? `${holding.rowNumber}-${index}`,
+  }));
+}
+
 function validStoredHoldings(holdings: ParsedPortfolioHolding[]) {
   return holdings
     .filter(
@@ -196,12 +205,12 @@ export default function Portfolio() {
       if (portfolio || isReUpload) {
         // When a portfolio already exists or this is an explicit re-upload,
         // fully replace the current holdings with the newly uploaded file.
-        setHoldings(withFallback);
+        setHoldings(withClientIds(withFallback));
         setChanged(true);
         setError("");
         return;
       }
-      setHoldings(withFallback);
+      setHoldings(withClientIds(withFallback));
       markChanged();
     } catch (err) {
       setError(
@@ -323,7 +332,7 @@ export default function Portfolio() {
         "Could not access portfolio",
       );
       setPortfolio(data);
-      setHoldings(data.holdings);
+      setHoldings(withClientIds(data.holdings));
       setBudget((data.buyBudgetMinor / 100).toString());
       setRiskProfile(data.riskProfile);
       setSalePolicy(data.saleProceedsPolicy);
@@ -471,6 +480,7 @@ export default function Portfolio() {
         avgCost: 0,
         sector: null,
         rowNumber: current.length + 1,
+        clientId: `new-${Date.now()}-${current.length}`,
       },
     ]);
     markChanged();
@@ -596,6 +606,7 @@ export default function Portfolio() {
                         avgCost: 0,
                         sector: null,
                         rowNumber: 1,
+                        clientId: `new-${Date.now()}-0`,
                       },
                     ]);
                     markChanged();
@@ -740,7 +751,7 @@ export default function Portfolio() {
               </TableHeader>
               <TableBody>
                 {holdings.map((holding, index) => (
-                  <TableRow key={`${holding.ticker}-${index}`}>
+                  <TableRow key={holding.clientId}>
                     <TableCell>
                       <Input
                         value={holding.ticker}

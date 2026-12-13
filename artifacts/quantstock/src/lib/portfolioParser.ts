@@ -10,6 +10,8 @@ export interface ParsedPortfolioHolding {
   error?: string;
   sourceName?: string;
   isin?: string;
+  /** Stable client-only row identity for React keys; never sent to the API. */
+  clientId?: string;
 }
 
 const HEADER_ALIASES: Record<string, string> = {

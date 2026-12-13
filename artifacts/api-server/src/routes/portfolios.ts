@@ -14,6 +14,7 @@ import {
   type RiskProfile,
   type SalePolicy,
 } from "../lib/quant/portfolio";
+import { defaultPortfolioDataProvider } from "../lib/quant/portfolioProvider";
 import { isWeakPortfolioCode } from "../lib/quant/portfolioRules";
 import { logger } from "../lib/logger";
 
@@ -296,6 +297,7 @@ router.post("/portfolios/:id/analyze", async (req, res): Promise<void> => {
       freshCashBudgetMinor: buyBudgetMinor,
       saleProceedsPolicy,
       holdings: row.holdings as PortfolioHolding[],
+      dataProvider: defaultPortfolioDataProvider,
     });
   } catch (err) {
     logger.error(

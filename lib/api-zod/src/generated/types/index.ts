@@ -30,6 +30,8 @@ export * from './metricDetail';
 export * from './portfolio';
 export * from './portfolioAccessInput';
 export * from './portfolioAction';
+export * from './portfolioActionBenchmarkSource';
+export * from './portfolioActionSectorSource';
 export * from './portfolioActionSide';
 export * from './portfolioAnalysis';
 export * from './portfolioAnalysisCurrency';

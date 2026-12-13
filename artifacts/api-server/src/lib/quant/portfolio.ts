@@ -1,7 +1,8 @@
-import { getProfile, getScore, searchTickers } from "./engine";
-import { getWatchlist } from "./watchlists";
 import type { Market } from "./market";
+import type { StockProfile } from "./provider";
+import type { ComputedScore } from "./engine";
 import {
+  allocationRankScore,
   buyQuantity,
   classifySell,
   isBuyEligible,
@@ -9,11 +10,16 @@ import {
   MAX_NEW_CANDIDATES,
   PORTFOLIO_PROFILES,
   PORTFOLIO_RULES_VERSION,
+  resolvePortfolioSector,
+  sectorCrowdingPenalty,
   selectNewCandidates,
   tickerResolutionCandidates,
+  type PortfolioSector,
   type RiskProfile,
   type SalePolicy,
+  type SectorSource,
   type TickerSearchCandidate,
+  type WatchlistEntryLike,
 } from "./portfolioRules";
 export type { RiskProfile, SalePolicy } from "./portfolioRules";
 
@@ -28,6 +34,32 @@ export interface PortfolioHoldingInput {
   /** Company name from the import file (display/metadata only). */
   sourceName?: string | null;
 }
+
+/**
+ * External-data seam for portfolio orchestration. Production uses Yahoo/DB
+ * through the scoring engine; tests inject deterministic fakes. This keeps
+ * allocation/sector/funnel logic testable without network or PostgreSQL.
+ */
+export interface PortfolioDataProvider {
+  getProfile(ticker: string, market: Market): Promise<StockProfile | null>;
+  getScore(ticker: string, market: Market): Promise<ComputedScore>;
+  searchTickers(
+    query: string,
+    market: Market,
+  ): Promise<Array<{ ticker: string; companyName: string }>>;
+  getWatchlist(market: Market): WatchlistEntryLike[];
+  getWatchlistEntry(
+    ticker: string,
+    market: Market,
+  ): WatchlistEntryLike | undefined;
+}
+
+/**
+ * NOTE: the production provider lives in `./portfolioProvider` (static
+ * engine imports). This module deliberately has NO runtime engine/DB
+ * imports so tests can inject a fake `PortfolioDataProvider` without
+ * initialising Postgres/Yahoo at load time.
+ */
 
 interface PortfolioActionEvidence {
   /** Confidence-shrunk score (0-100) that drove this action's gates. */
@@ -75,6 +107,20 @@ interface PortfolioActionEvidence {
   riskFlags?: string[];
   /** Strongest positive/negative score drivers. */
   topFactors?: Array<{ factor: string; direction: string; weight: number }>;
+  /** Effective canonical sector used for concentration governance. */
+  sector?: PortfolioSector | null;
+  /** Where the effective sector came from: watchlist, provider, import, or unknown. */
+  sectorSource?: SectorSource;
+  /** True when supplied sector labels conflicted after normalisation. */
+  sectorConflict?: boolean;
+  /** Scoring-model version that produced the score. */
+  scoringModelVersion?: string;
+  /** Benchmark-table version (static indicative table, not live peer medians). */
+  benchmarkVersion?: string;
+  /** Whether a sector benchmark or the market-default fallback was used. */
+  benchmarkSource?: "sector" | "market_default";
+  /** When the score was computed; lets users see evidence age. */
+  scoreComputedAt?: string;
 }
 
 interface PortfolioAction extends PortfolioActionEvidence {
@@ -95,7 +141,7 @@ interface PortfolioAction extends PortfolioActionEvidence {
  * Omitted entirely for legacy rows that predate the evidence fields.
  */
 function scoreEvidence(
-  score: Awaited<ReturnType<typeof getScore>>,
+  score: ComputedScore,
   extra: Partial<PortfolioActionEvidence> = {},
 ): PortfolioActionEvidence {
   return {
@@ -108,6 +154,10 @@ function scoreEvidence(
     explanation: score.explanation,
     riskFlags: score.riskFlags,
     topFactors: score.topFactors,
+    scoringModelVersion: score.scoringModelVersion,
+    benchmarkVersion: score.benchmarkVersion,
+    benchmarkSource: score.benchmarkSource,
+    scoreComputedAt: score.computedAt.toISOString(),
     ...extra,
   };
 }
@@ -147,6 +197,17 @@ function roundMoney(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+/** Buy rationale text; kept out of the allocator loop (no nested ternaries). */
+function buyRationale(isExisting: boolean, crowdingPenalty: number): string {
+  const adjustment =
+    crowdingPenalty > 0
+      ? ` (sector-crowding adjustment -${crowdingPenalty.toFixed(1)} pts)`
+      : "";
+  return isExisting
+    ? `Existing holding ranked by adjusted score${adjustment}; top up toward the profile position cap.`
+    : `Eligible candidate ranked by adjusted score and confidence${adjustment}.`;
+}
+
 async function batch<T, R>(
   items: T[],
   batchSize: number,
@@ -167,7 +228,7 @@ async function batch<T, R>(
   return batches;
 }
 
-type HoldingProfile = Awaited<ReturnType<typeof getProfile>>;
+type HoldingProfile = StockProfile | null;
 
 /**
  * Search Yahoo by the holding's ISIN (Yahoo resolves the identifier itself)
@@ -176,12 +237,13 @@ type HoldingProfile = Awaited<ReturnType<typeof getProfile>>;
 async function searchHoldingCandidates(
   holding: PortfolioHoldingInput,
   market: Market,
+  provider: PortfolioDataProvider,
 ): Promise<TickerSearchCandidate[]> {
   const candidates: TickerSearchCandidate[] = [];
   const isin = holding.isin?.trim().toUpperCase();
   if (!isin) return candidates;
   try {
-    for (const hit of await searchTickers(isin, market)) {
+    for (const hit of await provider.searchTickers(isin, market)) {
       candidates.push({
         ticker: hit.ticker.toUpperCase(),
         companyName: hit.companyName,
@@ -197,10 +259,11 @@ async function searchHoldingCandidates(
 async function firstPricedCandidate(
   candidates: string[],
   market: Market,
+  provider: PortfolioDataProvider,
 ): Promise<{ resolvedTicker: string; profileData: HoldingProfile } | null> {
   for (const candidate of candidates) {
     try {
-      const candidateProfile = await getProfile(candidate, market);
+      const candidateProfile = await provider.getProfile(candidate, market);
       if (candidateProfile?.price && candidateProfile.price > 0) {
         return { resolvedTicker: candidate, profileData: candidateProfile };
       }
@@ -214,10 +277,11 @@ async function firstPricedCandidate(
 async function resolveHoldingProfile(
   holding: PortfolioHoldingInput,
   market: Market,
+  provider: PortfolioDataProvider,
 ): Promise<{ resolvedTicker: string; profileData: HoldingProfile }> {
   let profileData: HoldingProfile;
   try {
-    profileData = await getProfile(holding.ticker, market);
+    profileData = await provider.getProfile(holding.ticker, market);
   } catch {
     profileData = null;
   }
@@ -227,9 +291,9 @@ async function resolveHoldingProfile(
   const candidates = tickerResolutionCandidates({
     ticker: holding.ticker,
     isin: holding.isin,
-    searchCandidates: await searchHoldingCandidates(holding, market),
+    searchCandidates: await searchHoldingCandidates(holding, market, provider),
   });
-  const resolved = await firstPricedCandidate(candidates, market);
+  const resolved = await firstPricedCandidate(candidates, market, provider);
   return resolved ?? { resolvedTicker: holding.ticker, profileData };
 }
 
@@ -241,7 +305,10 @@ export async function analyzePortfolio(input: {
   freshCashBudgetMinor: number;
   saleProceedsPolicy: SalePolicy;
   holdings: PortfolioHoldingInput[];
+  /** Required seam: production passes `defaultPortfolioDataProvider`. */
+  dataProvider: PortfolioDataProvider;
 }): Promise<PortfolioAnalysis> {
+  const provider = input.dataProvider;
   const profile = PORTFOLIO_PROFILES[input.riskProfile];
   const freshCashBudget = input.freshCashBudgetMinor / 100;
   const warnings: string[] = [];
@@ -251,12 +318,15 @@ export async function analyzePortfolio(input: {
   let hasCandidateGap = false;
   const positions: Array<{
     ticker: string;
-    sector: string | null;
+    sector: PortfolioSector | null;
+    sectorSource: SectorSource;
+    sectorConflict: boolean;
     quantity: number;
     avgCost: number;
     price: number;
     value: number;
   }> = [];
+  let sectorConflictCount = 0;
 
   // A stored ticker with no usable price may simply be a wrong Yahoo symbol
   // (older imports mapped a few tickers incorrectly); resolveHoldingProfile
@@ -265,6 +335,7 @@ export async function analyzePortfolio(input: {
     const { resolvedTicker, profileData } = await resolveHoldingProfile(
       holding,
       input.market,
+      provider,
     );
     return { holding, resolvedTicker, profileData };
   });
@@ -285,9 +356,21 @@ export async function analyzePortfolio(input: {
         `${holding.ticker} resolved to ${resolvedTicker} on Yahoo Finance (stored ticker had no price data); verify the holding ticker.`,
       );
     }
+    const watchlistSector = provider.getWatchlistEntry(
+      resolvedTicker,
+      input.market,
+    )?.sector;
+    const resolvedSector = resolvePortfolioSector({
+      watchlistSector,
+      providerSector: profileData.sector,
+      importSector: holding.sector,
+    });
+    if (resolvedSector.conflict) sectorConflictCount += 1;
     positions.push({
       ticker: resolvedTicker,
-      sector: holding.sector ?? profileData.sector,
+      sector: resolvedSector.sector,
+      sectorSource: resolvedSector.source,
+      sectorConflict: resolvedSector.conflict,
       quantity: holding.quantity,
       avgCost: holding.avgCost,
       price,
@@ -302,7 +385,7 @@ export async function analyzePortfolio(input: {
     try {
       return {
         position,
-        score: await getScore(position.ticker, input.market),
+        score: await provider.getScore(position.ticker, input.market),
       };
     } catch {
       return { position, score: null };
@@ -391,6 +474,9 @@ export async function analyzePortfolio(input: {
       pnlValue: roundMoney(
         (position.price - position.avgCost) * position.quantity,
       ),
+      sector: position.sector,
+      sectorSource: position.sectorSource,
+      sectorConflict: position.sectorConflict,
     });
 
     if (decision.kind === "exit_all") {
@@ -446,6 +532,22 @@ export async function analyzePortfolio(input: {
           decision.targetWeightPct,
           sellEvidence,
         );
+      } else {
+        // Trim rounded below the token-trade guard: surface an honest hold
+        // instead of silence, so every scored holding is accounted for.
+        actions.push({
+          ticker: position.ticker,
+          side: "hold",
+          quantity: 0,
+          estimatedValue: 0,
+          currentWeight: roundMoney(weight),
+          targetWeight: roundMoney(decision.targetWeightPct),
+          reasonCodes: [decision.reasonCode],
+          rationale:
+            "Concentration trim below actionable size after whole-share and minimum-trade rounding; no trade modelled this run.",
+          ...sellEvidence,
+          bookedPnlValue: null,
+        });
       }
       continue;
     }
@@ -510,19 +612,23 @@ export async function analyzePortfolio(input: {
   // Buy headroom is measured against the analysable book (same denominator
   // as sells) so spending proceeds cannot inflate a position past its cap.
   const projectedBaseValue = Math.max(bookValue, 0);
-  const watchlist = getWatchlist(input.market);
+  const watchlist = provider.getWatchlist(input.market);
   const existingTickers = new Set(positions.map((p) => p.ticker));
   // Buy-candidate funnel observability: counts surfaced as a warning so a
   // user can see whether buys were absent because nothing was eligible,
   // nothing was affordable, or the universe was truncated.
   const universeSize = watchlist.length;
-  let candidatesEligible = 0;
+  let newCandidatesEligible = 0;
+  let existingTopUpsEligible = 0;
   let candidatesSkippedNoCapacity = 0;
   let buysSkippedTokenQuantity = 0;
+  let sectorCrowdingAdjustments = 0;
   type BuyCandidate = {
     ticker: string;
     price: number;
-    sector: string | null;
+    sector: PortfolioSector | null;
+    sectorSource: SectorSource;
+    sectorConflict: boolean;
     score: number;
     confidence: number;
     isExisting: boolean;
@@ -536,10 +642,13 @@ export async function analyzePortfolio(input: {
   for (const position of scoredPositions) {
     const score = scoreByTicker.get(position.ticker);
     if (!score || !isBuyEligible(score)) continue;
+    existingTopUpsEligible += 1;
     ranked.push({
       ticker: position.ticker,
       price: position.price,
       sector: position.sector,
+      sectorSource: position.sectorSource,
+      sectorConflict: position.sectorConflict,
       score: score.adjustedScore,
       confidence: score.confidence,
       isExisting: true,
@@ -558,6 +667,9 @@ export async function analyzePortfolio(input: {
           (position.price - position.avgCost) * position.quantity,
         ),
         bookedPnlValue: null,
+        sector: position.sector,
+        sectorSource: position.sectorSource,
+        sectorConflict: position.sectorConflict,
       }),
     });
   }
@@ -580,8 +692,8 @@ export async function analyzePortfolio(input: {
       ? await batch(selection.selected, 5, async (entry) => {
           try {
             const [score, profileData] = await Promise.all([
-              getScore(entry.ticker, input.market),
-              getProfile(entry.ticker, input.market),
+              provider.getScore(entry.ticker, input.market),
+              provider.getProfile(entry.ticker, input.market),
             ]);
             if (
               !profileData?.price ||
@@ -589,10 +701,17 @@ export async function analyzePortfolio(input: {
               !isBuyEligible(score)
             )
               return null;
+            const resolvedSector = resolvePortfolioSector({
+              watchlistSector: entry.sector,
+              providerSector: profileData.sector,
+            });
+            if (resolvedSector.conflict) sectorConflictCount += 1;
             return {
               ticker: entry.ticker,
               price: profileData.price,
-              sector: profileData.sector,
+              sector: resolvedSector.sector,
+              sectorSource: resolvedSector.source,
+              sectorConflict: resolvedSector.conflict,
               score: score.adjustedScore,
               confidence: score.confidence,
               isExisting: false,
@@ -604,6 +723,9 @@ export async function analyzePortfolio(input: {
                 pnlPct: null,
                 pnlValue: null,
                 bookedPnlValue: null,
+                sector: resolvedSector.sector,
+                sectorSource: resolvedSector.source,
+                sectorConflict: resolvedSector.conflict,
               }),
             } satisfies BuyCandidate;
           } catch {
@@ -626,30 +748,30 @@ export async function analyzePortfolio(input: {
       hasCandidateGap = true;
       continue;
     }
-    candidatesEligible += 1;
+    newCandidatesEligible += 1;
     ranked.push(candidate);
   }
 
-  ranked.sort(
-    (a, b) =>
-      b.score - a.score ||
-      b.confidence - a.confidence ||
-      a.ticker.localeCompare(b.ticker),
-  );
+  // NOTE: ranking is dynamic below. A one-time sort cannot reflect sector
+  // crowding created by allocations earlier in this same run.
 
   const sectorWeights = new Map<string, number>();
   for (const position of scoredPositions) {
     const remaining = remainingValueByTicker.get(position.ticker) ?? 0;
+    const sectorKey = position.sector ?? "Unknown";
     sectorWeights.set(
-      position.sector ?? "Unknown",
-      (sectorWeights.get(position.sector ?? "Unknown") ?? 0) + remaining,
+      sectorKey,
+      (sectorWeights.get(sectorKey) ?? 0) + remaining,
     );
   }
 
   const distinctBuyTickers = new Set(ranked.map((c) => c.ticker)).size;
   const maxBuyActions = Math.min(profile.midpoint, distinctBuyTickers);
   const maxGrossTurnover = (profile.maxTurnover / 100) * openingValue;
-  for (const candidate of ranked) {
+  const sectorCapValueGlobal = (profile.maxSector / 100) * projectedBaseValue;
+  const pendingCandidates = [...ranked];
+
+  while (pendingCandidates.length > 0) {
     if (actions.filter((a) => a.side === "buy").length >= maxBuyActions) break;
     if (saleProceeds + allocated >= maxGrossTurnover) {
       warnings.push(
@@ -657,10 +779,40 @@ export async function analyzePortfolio(input: {
       );
       break;
     }
+
+    // Re-rank after every allocation: sector crowding changes as buys fund.
+    // Penalty is bounded (max 5 score points at a full sector cap), uses the
+    // current sector occupancy, and is a transparency/diversification control
+    // — not a correlation optimiser.
+    pendingCandidates.sort((a, b) => {
+      const rankA = allocationRankScore({
+        adjustedScore: a.score,
+        confidence: a.confidence,
+        currentSectorValue: sectorWeights.get(a.sector ?? "Unknown") ?? 0,
+        sectorCapValue: sectorCapValueGlobal,
+      });
+      const rankB = allocationRankScore({
+        adjustedScore: b.score,
+        confidence: b.confidence,
+        currentSectorValue: sectorWeights.get(b.sector ?? "Unknown") ?? 0,
+        sectorCapValue: sectorCapValueGlobal,
+      });
+      return (
+        rankB - rankA ||
+        b.confidence - a.confidence ||
+        a.ticker.localeCompare(b.ticker)
+      );
+    });
+    const candidate = pendingCandidates.shift();
+    if (!candidate) break;
+
     const sector = candidate.sector ?? "Unknown";
     const sectorValue = sectorWeights.get(sector) ?? 0;
-    const sectorCapValue = (profile.maxSector / 100) * projectedBaseValue;
-    const sectorHeadroom = Math.max(0, sectorCapValue - sectorValue);
+    const sectorCapValue = sectorCapValueGlobal;
+    const sectorHeadroom =
+      sector === "Unknown"
+        ? Number.POSITIVE_INFINITY
+        : Math.max(0, sectorCapValue - sectorValue);
 
     const totalSpendable = spendableFresh + spendableProceeds;
     const affordable = Math.max(
@@ -688,6 +840,14 @@ export async function analyzePortfolio(input: {
       buysSkippedTokenQuantity += 1;
       continue;
     }
+
+    const crowdingPenalty = sectorCrowdingPenalty({
+      score: candidate.score,
+      currentSectorValue: sectorValue,
+      sectorCapValue,
+    });
+    if (crowdingPenalty > 0) sectorCrowdingAdjustments += 1;
+
     allocated += value;
     sectorWeights.set(sector, sectorValue + value);
     const baseCurrentValue = candidate.isExisting ? candidate.currentValue : 0;
@@ -703,12 +863,14 @@ export async function analyzePortfolio(input: {
       estimatedValue: roundMoney(value),
       currentWeight: roundMoney(candidate.currentWeight),
       targetWeight: roundMoney(Math.min(profile.maxPosition, postWeight)),
-      reasonCodes: candidate.isExisting
-        ? ["TOP_UP_EXISTING_HOLDING", "DETERMINISTIC_SCORE_RANK"]
-        : ["NEW_CANDIDATE", "DETERMINISTIC_SCORE_RANK"],
-      rationale: candidate.isExisting
-        ? "Existing holding ranked by adjusted score; top up toward the profile position cap."
-        : "Eligible candidate ranked by adjusted score and confidence.",
+      reasonCodes: [
+        ...(candidate.isExisting
+          ? ["TOP_UP_EXISTING_HOLDING"]
+          : ["NEW_CANDIDATE"]),
+        "DETERMINISTIC_SCORE_RANK",
+        ...(crowdingPenalty > 0 ? ["SECTOR_CROWDING_ADJUSTED"] : []),
+      ],
+      rationale: buyRationale(candidate.isExisting, crowdingPenalty),
       ...candidate.evidence,
     });
   }
@@ -741,7 +903,7 @@ export async function analyzePortfolio(input: {
   // token-quantity skips) instead of leaving a silent empty result.
   warnings.push(
     `Buy universe: eligible holdings plus a fixed ${universeSize}-stock watchlist for ${input.market} (not a whole-market search). ` +
-      `Candidates considered: ${candidatesConsidered} new names; eligible after score/confidence/coverage gates: ${candidatesEligible}` +
+      `Top-ups eligible: ${existingTopUpsEligible} held name(s). New-name candidates considered: ${candidatesConsidered}; eligible new names after score/confidence/coverage gates: ${newCandidatesEligible}` +
       (candidatesSkippedNoCapacity > 0
         ? `; ${candidatesSkippedNoCapacity} not scored because spendable purchase capacity is ₹0`
         : "") +
@@ -751,8 +913,16 @@ export async function analyzePortfolio(input: {
       (buysSkippedTokenQuantity > 0
         ? `; ${buysSkippedTokenQuantity} eligible buy(s) skipped as single-share token trades`
         : "") +
+      (sectorCrowdingAdjustments > 0
+        ? `; sector-crowding adjustment applied to ${sectorCrowdingAdjustments} buy(s) (bounded score penalty, not a correlation optimiser)`
+        : "") +
       ".",
   );
+  if (sectorConflictCount > 0) {
+    warnings.push(
+      `Sector conflicts: ${sectorConflictCount} ticker(s) had conflicting watchlist/provider/import sector labels. The platform watchlist mapping was used for concentration caps; see sectorSource/sectorConflict in action evidence.`,
+    );
+  }
   if (candidatesTruncated > 0) {
     warnings.push(
       `Candidate truncation: ${candidatesTruncated} watchlist name(s) beyond the ${MAX_NEW_CANDIDATES}-candidate cap were not scored this run (held tickers are filtered before the cap).`,
@@ -763,13 +933,9 @@ export async function analyzePortfolio(input: {
   // and never counted toward a real sector cap. Surface it when material so
   // a buy sized against an incomplete sector map is visibly caveated.
   const unknownSectorValue = sectorWeights.get("Unknown") ?? 0;
-  if (
-    unknownSectorValue > 0 &&
-    bookValue > 0 &&
-    unknownSectorValue / bookValue > 0.05
-  ) {
+  if (unknownSectorValue > 0 && bookValue > 0) {
     warnings.push(
-      `Sector map incomplete: ${Math.round((unknownSectorValue / bookValue) * 100)}% of the book has no mapped sector (bucketed "Unknown" and excluded from sector-cap headroom). Treat sector-cap compliance as provisional.`,
+      `Sector map incomplete: ${((unknownSectorValue / bookValue) * 100).toFixed(1)}% of the post-allocation book has no mapped sector (bucketed "Unknown" and excluded from sector-cap headroom). Treat sector-cap compliance as provisional.`,
     );
   }
 
@@ -830,17 +996,23 @@ export async function analyzePortfolio(input: {
   );
 
   const fingerprintInput = [
+    PORTFOLIO_RULES_VERSION,
     input.market,
     input.riskProfile,
     input.freshCashBudgetMinor,
     input.saleProceedsPolicy,
-    positions.map((p) => `${p.ticker}:${p.quantity}:${p.price}`).join("|"),
+    positions
+      .map(
+        (p) =>
+          `${p.ticker}:${p.quantity}:${p.price}:${p.sector ?? "Unknown"}:${p.sectorSource}`,
+      )
+      .join("|"),
     // Score evidence is part of the analysis output; include it so a score
     // move (not just a price move) produces a different fingerprint.
     actions
       .map(
         (a) =>
-          `${a.ticker}:${a.side}:${a.quantity}:${a.adjustedScore ?? ""}:${a.confidence ?? ""}`,
+          `${a.ticker}:${a.side}:${a.quantity}:${a.adjustedScore ?? ""}:${a.confidence ?? ""}:${a.benchmarkVersion ?? ""}:${a.scoreComputedAt ?? ""}:${a.sector ?? "Unknown"}:${a.sectorSource ?? ""}`,
       )
       .join("|"),
   ].join(":");

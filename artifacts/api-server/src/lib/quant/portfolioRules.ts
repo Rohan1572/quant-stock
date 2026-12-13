@@ -41,7 +41,168 @@ const MIN_BUY_ADJUSTED_SCORE = 55;
 export const MAX_NEW_CANDIDATES = 100;
 
 /** Bump when buy eligibility, candidate selection or sizing rules change. */
-export const PORTFOLIO_RULES_VERSION = "portfolio-rules-v7" as const;
+export const PORTFOLIO_RULES_VERSION = "portfolio-rules-v8" as const;
+
+/**
+ * Canonical portfolio sector taxonomy. This is the platform's eleven-sector
+ * view used for benchmark lookup and concentration control. Provider/import
+ * labels are normalised into it; unmapped labels remain explicitly unknown
+ * rather than silently creating a new risk bucket.
+ */
+export type PortfolioSector =
+  | "Financial Services"
+  | "Technology"
+  | "Energy"
+  | "Utilities"
+  | "Consumer Defensive"
+  | "Consumer Cyclical"
+  | "Healthcare"
+  | "Basic Materials"
+  | "Industrials"
+  | "Communication Services"
+  | "Real Estate";
+export type SectorSource = "watchlist" | "provider" | "import" | "unknown";
+
+/** Minimal watchlist shape needed by portfolio candidate selection. */
+export interface WatchlistEntryLike {
+  ticker: string;
+  companyName?: string;
+  sector: string;
+}
+
+export interface ResolvedPortfolioSector {
+  sector: PortfolioSector | null;
+  source: SectorSource;
+  /** True when two supplied labels disagreed after normalisation. */
+  conflict: boolean;
+  /** Normalised supplied labels, retained for audit/debug evidence. */
+  suppliedSectors: string[];
+}
+
+const SECTOR_ALIASES = new Map<string, PortfolioSector>([
+  ["financial services", "Financial Services"],
+  ["finance", "Financial Services"],
+  ["banking", "Financial Services"],
+  ["technology", "Technology"],
+  ["information technology", "Technology"],
+  ["tech", "Technology"],
+  ["energy", "Energy"],
+  ["oil & gas", "Energy"],
+  ["oil and gas", "Energy"],
+  ["utilities", "Utilities"],
+  ["utility", "Utilities"],
+  ["consumer defensive", "Consumer Defensive"],
+  ["consumer staples", "Consumer Defensive"],
+  ["fmcg", "Consumer Defensive"],
+  ["consumer cyclical", "Consumer Cyclical"],
+  ["consumer discretionary", "Consumer Cyclical"],
+  ["healthcare", "Healthcare"],
+  ["health care", "Healthcare"],
+  ["pharmaceuticals", "Healthcare"],
+  ["pharma", "Healthcare"],
+  ["basic materials", "Basic Materials"],
+  ["materials", "Basic Materials"],
+  ["metals & mining", "Basic Materials"],
+  ["metals and mining", "Basic Materials"],
+  ["industrials", "Industrials"],
+  ["industrial", "Industrials"],
+  ["capital goods", "Industrials"],
+  ["communication services", "Communication Services"],
+  ["communications", "Communication Services"],
+  ["telecom", "Communication Services"],
+  ["telecommunication", "Communication Services"],
+  ["real estate", "Real Estate"],
+  ["property", "Real Estate"],
+]);
+
+export function normalizePortfolioSector(
+  value: string | null | undefined,
+): PortfolioSector | null {
+  if (!value) return null;
+  const normalized = value.trim().toLowerCase().replace(/\s+/g, " ");
+  return SECTOR_ALIASES.get(normalized) ?? null;
+}
+
+/**
+ * Resolve one effective sector using a strict precedence:
+ * platform watchlist > provider profile > import file > unknown.
+ * Conflicts are reported, never silently averaged or hidden. The watchlist
+ * wins because portfolio concentration governance needs one stable taxonomy.
+ */
+export function resolvePortfolioSector(input: {
+  watchlistSector?: string | null;
+  providerSector?: string | null;
+  importSector?: string | null;
+}): ResolvedPortfolioSector {
+  const layers = [
+    { source: "watchlist" as const, value: input.watchlistSector },
+    { source: "provider" as const, value: input.providerSector },
+    { source: "import" as const, value: input.importSector },
+  ];
+  const suppliedSectors = layers
+    .map((layer) =>
+      layer.value ? layer.value.trim().replace(/\s+/g, " ") : "",
+    )
+    .filter(Boolean);
+  const distinctCanonical = new Set(
+    layers
+      .map((layer) => normalizePortfolioSector(layer.value))
+      .filter((sector): sector is PortfolioSector => sector !== null),
+  );
+  for (const layer of layers) {
+    const sector = normalizePortfolioSector(layer.value);
+    if (sector) {
+      return {
+        sector,
+        source: layer.source,
+        conflict: distinctCanonical.size > 1,
+        suppliedSectors,
+      };
+    }
+  }
+  return {
+    sector: null,
+    source: "unknown",
+    conflict: distinctCanonical.size > 1,
+    suppliedSectors,
+  };
+}
+
+/**
+ * Transparent allocation-ranking adjustment. Scores remain primary, but a
+ * candidate in a sector already materially funded during this run receives
+ * a bounded penalty. This is a crowding control, not an optimiser and not a
+ * claim that sector membership measures return correlation.
+ */
+export function sectorCrowdingPenalty(input: {
+  score: number;
+  currentSectorValue: number;
+  sectorCapValue: number;
+}): number {
+  if (!Number.isFinite(input.score)) return 0;
+  if (input.sectorCapValue <= 0 || input.currentSectorValue <= 0) return 0;
+  const occupiedShareOfCap = Math.min(
+    1,
+    Math.max(0, input.currentSectorValue / input.sectorCapValue),
+  );
+  return 5 * occupiedShareOfCap;
+}
+
+export function allocationRankScore(input: {
+  adjustedScore: number;
+  confidence: number;
+  currentSectorValue: number;
+  sectorCapValue: number;
+}): number {
+  return (
+    input.adjustedScore -
+    sectorCrowdingPenalty({
+      score: input.adjustedScore,
+      currentSectorValue: input.currentSectorValue,
+      sectorCapValue: input.sectorCapValue,
+    })
+  );
+}
 
 // --- Sell classification (pure; gated so thin evidence never forces a sale) ---
 

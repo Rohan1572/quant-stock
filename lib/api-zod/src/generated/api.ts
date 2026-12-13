@@ -230,7 +230,14 @@ export const AnalyzePortfolioResponse = zod.object({
   "factor": zod.string(),
   "direction": zod.enum(['positive', 'negative']),
   "weight": zod.number()
-})).optional().describe('Strongest positive/negative score drivers.')
+})).optional().describe('Strongest positive/negative score drivers.'),
+  "sector": zod.string().nullish().describe('Effective canonical sector used for concentration governance (watchlist > provider > import > unknown). Null when unmapped. Absent on legacy analysis rows.'),
+  "sectorSource": zod.enum(['watchlist', 'provider', 'import', 'unknown']).optional().describe('Provenance of the effective sector.'),
+  "sectorConflict": zod.boolean().optional().describe('True when supplied watchlist/provider/import sector labels disagreed after normalisation; the watchlist mapping wins.'),
+  "scoringModelVersion": zod.string().optional().describe('Scoring-model version that produced the score.'),
+  "benchmarkVersion": zod.string().optional().describe('Static indicative benchmark-table version; not live peer medians and not calibrated to historical constituents.'),
+  "benchmarkSource": zod.enum(['sector', 'market_default']).optional().describe('Sector benchmark used, or market-default fallback.'),
+  "scoreComputedAt": zod.coerce.date().optional().describe('Score computation timestamp; shows evidence age.')
 })),
   "warnings": zod.array(zod.string())
 })

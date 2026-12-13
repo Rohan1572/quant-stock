@@ -50,6 +50,13 @@ interface ActionEvidence {
   explanation?: { reasons: string[]; risks: string[] };
   riskFlags?: string[];
   topFactors?: Array<{ factor: string; direction: string; weight: number }>;
+  sector?: string | null;
+  sectorSource?: string;
+  sectorConflict?: boolean;
+  scoringModelVersion?: string;
+  benchmarkVersion?: string;
+  benchmarkSource?: string;
+  scoreComputedAt?: string | Date;
 }
 
 interface AnalysisAction extends ActionEvidence {
@@ -140,7 +147,7 @@ function ActionEvidenceDetail({
             {typeof action.overallScore === "number" &&
               ` (raw ${action.overallScore.toFixed(1)})`}
             {action.scoreRange &&
-              ` · indicative range ${Math.round(action.scoreRange.low)}–${Math.round(action.scoreRange.high)}`}
+              ` · indicative range ${Math.round(action.scoreRange.low)}–${Math.round(action.scoreRange.high)} (not calibrated)`}
           </span>
         )}
         {typeof action.confidence === "number" && (
@@ -175,6 +182,34 @@ function ActionEvidenceDetail({
           )}
         {action.reasonCodes && action.reasonCodes.length > 0 && (
           <span className="font-mono">{action.reasonCodes.join(" · ")}</span>
+        )}
+        {(action.sector || action.sectorSource || action.sectorConflict) && (
+          <span>
+            Sector {action.sector ?? "Unknown"}
+            {action.sectorSource ? ` (${action.sectorSource})` : ""}
+            {action.sectorConflict ? " · sector labels conflicted" : ""}
+          </span>
+        )}
+        {(action.benchmarkVersion || action.benchmarkSource) && (
+          <span>
+            Benchmark {action.benchmarkVersion ?? "—"}
+            {action.benchmarkSource ? ` · ${action.benchmarkSource}` : ""} ·
+            static indicative table, not live peer medians
+          </span>
+        )}
+        {action.scoringModelVersion && (
+          <span>Scoring model {action.scoringModelVersion}</span>
+        )}
+        {action.scoreComputedAt && (
+          <span>
+            Score computed{" "}
+            {typeof action.scoreComputedAt === "string"
+              ? action.scoreComputedAt.slice(0, 16).replace("T", " ")
+              : action.scoreComputedAt
+                  .toISOString()
+                  .slice(0, 16)
+                  .replace("T", " ")}
+          </span>
         )}
       </div>
 

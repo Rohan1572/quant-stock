@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  allocationRankScore,
   alternativeListingCandidates,
   buyQuantity,
   calculatePurchaseCapacity,
@@ -9,10 +10,13 @@ import {
   isBuyEligible,
   isTradableBuyQuantity,
   minStagedSellPositionValue,
+  normalizePortfolioSector,
   isWeakPortfolioCode,
   PORTFOLIO_PROFILES,
   PORTFOLIO_RULES_VERSION,
   rankTickerCandidates,
+  resolvePortfolioSector,
+  sectorCrowdingPenalty,
   selectNewCandidates,
   tickerResolutionCandidates,
 } from "../src/lib/quant/portfolioRules";
@@ -322,7 +326,76 @@ describe("portfolio rules", () => {
       1,
     );
     assert.equal(isTradableBuyQuantity(1), false);
-    assert.equal(PORTFOLIO_RULES_VERSION, "portfolio-rules-v7");
+    assert.equal(PORTFOLIO_RULES_VERSION, "portfolio-rules-v8");
+  });
+
+  it("resolves sectors watchlist-first, normalises aliases, and flags conflicts", () => {
+    assert.equal(normalizePortfolioSector("  Oil & Gas "), "Energy");
+    assert.equal(
+      normalizePortfolioSector("Consumer Staples"),
+      "Consumer Defensive",
+    );
+    assert.equal(normalizePortfolioSector("Something Unmapped"), null);
+
+    const watchlistWins = resolvePortfolioSector({
+      watchlistSector: "Energy",
+      providerSector: "Utilities",
+      importSector: "Energy",
+    });
+    assert.equal(watchlistWins.sector, "Energy");
+    assert.equal(watchlistWins.source, "watchlist");
+    assert.equal(watchlistWins.conflict, true);
+
+    const providerFallback = resolvePortfolioSector({
+      providerSector: "pharma",
+      importSector: "Technology",
+    });
+    assert.equal(providerFallback.sector, "Healthcare");
+    assert.equal(providerFallback.source, "provider");
+    assert.equal(providerFallback.conflict, true);
+
+    const unknown = resolvePortfolioSector({
+      importSector: "Conglomerate",
+    });
+    assert.equal(unknown.sector, null);
+    assert.equal(unknown.source, "unknown");
+    assert.equal(unknown.conflict, false);
+  });
+
+  it("bounds sector-crowding penalties and keeps the raw score in evidence", () => {
+    assert.equal(
+      sectorCrowdingPenalty({
+        score: 80,
+        currentSectorValue: 0,
+        sectorCapValue: 10000,
+      }),
+      0,
+    );
+    assert.equal(
+      sectorCrowdingPenalty({
+        score: 80,
+        currentSectorValue: 5000,
+        sectorCapValue: 10000,
+      }),
+      2.5,
+    );
+    assert.equal(
+      sectorCrowdingPenalty({
+        score: 80,
+        currentSectorValue: 999999,
+        sectorCapValue: 10000,
+      }),
+      5,
+    );
+    assert.equal(
+      allocationRankScore({
+        adjustedScore: 80,
+        confidence: 90,
+        currentSectorValue: 5000,
+        sectorCapValue: 10000,
+      }),
+      77.5,
+    );
   });
 
   it("filters held tickers before capping candidates (backfill, no silent loss)", () => {

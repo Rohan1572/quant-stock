@@ -1065,6 +1065,37 @@ components:
           items:
             $ref: "#/components/schemas/Factor"
           description: Strongest positive/negative score drivers.
+        sector:
+          type: ["string", "null"]
+          description: >-
+            Effective canonical sector used for concentration governance
+            (watchlist > provider > import > unknown). Null when unmapped.
+            Absent on legacy analysis rows.
+        sectorSource:
+          type: string
+          enum: [watchlist, provider, import, unknown]
+          description: Provenance of the effective sector.
+        sectorConflict:
+          type: boolean
+          description: >-
+            True when supplied watchlist/provider/import sector labels
+            disagreed after normalisation; the watchlist mapping wins.
+        scoringModelVersion:
+          type: string
+          description: Scoring-model version that produced the score.
+        benchmarkVersion:
+          type: string
+          description: >-
+            Static indicative benchmark-table version; not live peer medians
+            and not calibrated to historical constituents.
+        benchmarkSource:
+          type: string
+          enum: [sector, market_default]
+          description: Sector benchmark used, or market-default fallback.
+        scoreComputedAt:
+          type: string
+          format: date-time
+          description: Score computation timestamp; shows evidence age.
 
     ExcludedHolding:
       type: object

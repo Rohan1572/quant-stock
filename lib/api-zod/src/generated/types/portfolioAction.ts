@@ -7,6 +7,8 @@
  */
 import type { CategoryScores } from './categoryScores';
 import type { Factor } from './factor';
+import type { PortfolioActionBenchmarkSource } from './portfolioActionBenchmarkSource';
+import type { PortfolioActionSectorSource } from './portfolioActionSectorSource';
 import type { PortfolioActionSide } from './portfolioActionSide';
 import type { ScoreExplanation } from './scoreExplanation';
 import type { ScoreRange } from './scoreRange';
@@ -61,4 +63,21 @@ export interface PortfolioAction {
   riskFlags?: string[];
   /** Strongest positive/negative score drivers. */
   topFactors?: Factor[];
+  /**
+     * Effective canonical sector used for concentration governance (watchlist > provider > import > unknown). Null when unmapped. Absent on legacy analysis rows.
+     * @nullable
+     */
+  sector?: string | null;
+  /** Provenance of the effective sector. */
+  sectorSource?: PortfolioActionSectorSource;
+  /** True when supplied watchlist/provider/import sector labels disagreed after normalisation; the watchlist mapping wins. */
+  sectorConflict?: boolean;
+  /** Scoring-model version that produced the score. */
+  scoringModelVersion?: string;
+  /** Static indicative benchmark-table version; not live peer medians and not calibrated to historical constituents. */
+  benchmarkVersion?: string;
+  /** Sector benchmark used, or market-default fallback. */
+  benchmarkSource?: PortfolioActionBenchmarkSource;
+  /** Score computation timestamp; shows evidence age. */
+  scoreComputedAt?: Date;
 }

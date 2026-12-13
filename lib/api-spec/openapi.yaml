@@ -790,6 +790,17 @@ components:
           exclusiveMinimum: 0
         sector:
           type: ["string", "null"]
+        isin:
+          type: ["string", "null"]
+          description: >-
+            Securities identifier from the import file. When the stored
+            ticker returns no price data, analysis re-resolves the Yahoo
+            symbol by searching this ISIN.
+        sourceName:
+          type: ["string", "null"]
+          description: >-
+            Company name from the import file (display/metadata only;
+            not used for symbol lookup).
 
     CreatePortfolioInput:
       type: object

@@ -60,13 +60,19 @@ function validStoredHoldings(holdings: ParsedPortfolioHolding[]) {
         Number.isFinite(holding.avgCost) &&
         holding.avgCost > 0,
     )
-    .map(({ ticker, exchange, quantity, avgCost, sector }) => ({
-      ticker: ticker.trim().toUpperCase(),
-      exchange,
-      quantity,
-      avgCost,
-      sector,
-    }));
+    .map(
+      ({ ticker, exchange, quantity, avgCost, sector, isin, sourceName }) => ({
+        ticker: ticker.trim().toUpperCase(),
+        exchange,
+        quantity,
+        avgCost,
+        sector,
+        // Keep the import identifiers so analysis can re-resolve the Yahoo
+        // symbol by ISIN/name if the stored ticker ever stops returning prices.
+        isin: isin?.trim() ? isin.trim().toUpperCase() : null,
+        sourceName: sourceName?.trim() ? sourceName.trim() : null,
+      }),
+    );
 }
 
 async function readApiResponse<T>(
@@ -128,48 +134,43 @@ export default function Portfolio() {
     setError("");
     try {
       const parsed = await parsePortfolioFile(file);
+      // Rows whose ISIN is not in the hard-coded map get their ticker
+      // resolved by searching Yahoo with the ISIN itself.
       const unmappedEquities = parsed.filter(
         (holding) => !holding.ticker && !holding.isin?.startsWith("INF"),
       );
+      const searchYahoo = async (query: string) => {
+        try {
+          const response = await fetch(
+            `/api/stocks/search?q=${encodeURIComponent(query)}&market=india`,
+          );
+          if (!response.ok) return [];
+          return (await response.json()) as Array<{
+            ticker: string;
+            companyName: string;
+            exchange: string;
+          }>;
+        } catch {
+          return [];
+        }
+      };
       const resolvedEquities = await Promise.all(
         unmappedEquities.map(async (holding) => {
-          const query = holding.sourceName?.trim();
-          if (!query) return holding;
-          try {
-            const response = await fetch(
-              `/api/stocks/search?q=${encodeURIComponent(query)}&market=india`,
-            );
-            if (!response.ok) return holding;
-            const candidates = (await response.json()) as Array<{
-              ticker: string;
-              companyName: string;
-              exchange: string;
-            }>;
-            const normalize = (value: string) =>
-              value
-                .toLowerCase()
-                .replace(/[^a-z0-9]/g, "")
-                .replace(/limited$/, "")
-                .trim();
-            const sourceName = normalize(query);
-            const match = candidates.find((candidate) => {
-              const candidateName = normalize(candidate.companyName);
-              return (
-                candidateName === sourceName ||
-                candidateName.includes(sourceName) ||
-                sourceName.includes(candidateName)
-              );
-            });
-            if (!match) return holding;
-            return {
-              ...holding,
-              ticker: match.ticker,
-              exchange: match.exchange || "NSE",
-              error: undefined,
-            };
-          } catch {
-            return holding;
-          }
+          // Yahoo resolves the ISIN identifier itself, so the top hit is
+          // trusted without further checks (prefer the NSE listing).
+          const isin = holding.isin?.trim().toUpperCase();
+          if (!isin || isin.startsWith("INF")) return holding;
+          const byIsin = await searchYahoo(isin);
+          const match =
+            byIsin.find((candidate) => candidate.ticker.endsWith(".NS")) ??
+            byIsin[0];
+          if (!match) return holding;
+          return {
+            ...holding,
+            ticker: match.ticker,
+            exchange: match.exchange || "NSE",
+            error: undefined,
+          };
         }),
       );
       const resolvedByRow = new Map(

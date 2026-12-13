@@ -1,10 +1,12 @@
-import { getProfile, getScore } from "./engine";
+import { getProfile, getScore, searchTickers } from "./engine";
 import { getWatchlist } from "./watchlists";
 import type { Market } from "./market";
 import {
   PORTFOLIO_PROFILES,
+  tickerResolutionCandidates,
   type RiskProfile,
   type SalePolicy,
+  type TickerSearchCandidate,
 } from "./portfolioRules";
 export type { RiskProfile, SalePolicy } from "./portfolioRules";
 
@@ -14,6 +16,10 @@ export interface PortfolioHoldingInput {
   quantity: number;
   avgCost: number;
   sector?: string | null;
+  /** Import-file identifier; searched on Yahoo when the stored ticker returns no price. */
+  isin?: string | null;
+  /** Company name from the import file (display/metadata only). */
+  sourceName?: string | null;
 }
 
 interface PortfolioAction {
@@ -82,6 +88,72 @@ async function batch<T, R>(
   return batches;
 }
 
+type HoldingProfile = Awaited<ReturnType<typeof getProfile>>;
+
+/**
+ * Search Yahoo by the holding's ISIN (Yahoo resolves the identifier itself)
+ * to find the symbol for a stored ticker that returned no usable price.
+ */
+async function searchHoldingCandidates(
+  holding: PortfolioHoldingInput,
+  market: Market,
+): Promise<TickerSearchCandidate[]> {
+  const candidates: TickerSearchCandidate[] = [];
+  const isin = holding.isin?.trim().toUpperCase();
+  if (!isin || isin.startsWith("INF")) return candidates;
+  try {
+    for (const hit of await searchTickers(isin, market)) {
+      candidates.push({
+        ticker: hit.ticker.toUpperCase(),
+        companyName: hit.companyName,
+        viaIsin: true,
+      });
+    }
+  } catch {
+    // Fall through to correction candidates.
+  }
+  return candidates;
+}
+
+async function firstPricedCandidate(
+  candidates: string[],
+  market: Market,
+): Promise<{ resolvedTicker: string; profileData: HoldingProfile } | null> {
+  for (const candidate of candidates) {
+    try {
+      const candidateProfile = await getProfile(candidate, market);
+      if (candidateProfile?.price && candidateProfile.price > 0) {
+        return { resolvedTicker: candidate, profileData: candidateProfile };
+      }
+    } catch {
+      // Try the next candidate.
+    }
+  }
+  return null;
+}
+
+async function resolveHoldingProfile(
+  holding: PortfolioHoldingInput,
+  market: Market,
+): Promise<{ resolvedTicker: string; profileData: HoldingProfile }> {
+  let profileData: HoldingProfile;
+  try {
+    profileData = await getProfile(holding.ticker, market);
+  } catch {
+    profileData = null;
+  }
+  if (profileData?.price && profileData.price > 0) {
+    return { resolvedTicker: holding.ticker.toUpperCase(), profileData };
+  }
+  const candidates = tickerResolutionCandidates({
+    ticker: holding.ticker,
+    isin: holding.isin,
+    searchCandidates: await searchHoldingCandidates(holding, market),
+  });
+  const resolved = await firstPricedCandidate(candidates, market);
+  return resolved ?? { resolvedTicker: holding.ticker, profileData };
+}
+
 // eslint-disable-next-line sonarjs/cognitive-complexity -- Explicit orchestration over the sell, concentration, ranking, and buy phases.
 export async function analyzePortfolio(input: {
   market: Market;
@@ -107,17 +179,17 @@ export async function analyzePortfolio(input: {
     value: number;
   }> = [];
 
+  // A stored ticker with no usable price may simply be a wrong Yahoo symbol
+  // (older imports mapped a few tickers incorrectly); resolveHoldingProfile
+  // re-resolves it via the import ISIN before the holding is excluded.
   const holdingProfiles = await batch(input.holdings, 5, async (holding) => {
-    try {
-      return {
-        holding,
-        profileData: await getProfile(holding.ticker, input.market),
-      };
-    } catch {
-      return { holding, profileData: null };
-    }
+    const { resolvedTicker, profileData } = await resolveHoldingProfile(
+      holding,
+      input.market,
+    );
+    return { holding, resolvedTicker, profileData };
   });
-  for (const { holding, profileData } of holdingProfiles) {
+  for (const { holding, resolvedTicker, profileData } of holdingProfiles) {
     const price = profileData?.price;
     if (!price || price <= 0) {
       warnings.push(
@@ -129,8 +201,13 @@ export async function analyzePortfolio(input: {
       });
       continue;
     }
+    if (resolvedTicker !== holding.ticker.toUpperCase()) {
+      warnings.push(
+        `${holding.ticker} resolved to ${resolvedTicker} on Yahoo Finance (stored ticker had no price data); verify the holding ticker.`,
+      );
+    }
     positions.push({
-      ticker: holding.ticker.toUpperCase(),
+      ticker: resolvedTicker,
       sector: holding.sector ?? profileData.sector,
       quantity: holding.quantity,
       avgCost: holding.avgCost,

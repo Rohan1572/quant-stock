@@ -14,6 +14,12 @@ export interface PortfolioHolding {
   quantity: number;
   avgCost: number;
   sector: string | null;
+  /** Securities identifier from the import file; used to re-resolve the
+   * Yahoo symbol when the stored ticker returns no price data. */
+  isin?: string | null;
+  /** Company name from the import file; fallback lookup when the ISIN
+   * search returns nothing. */
+  sourceName?: string | null;
 }
 
 export interface PortfolioAnalysisResult {

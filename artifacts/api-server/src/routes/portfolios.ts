@@ -44,6 +44,8 @@ const holdingSchema = z.object({
     .refine((value) => value > 0),
   avgCost: z.number().refine((value) => Number.isFinite(value) && value > 0),
   sector: z.string().trim().max(80).nullable().optional(),
+  isin: z.string().trim().max(12).nullable().optional(),
+  sourceName: z.string().trim().max(120).nullable().optional(),
 });
 
 const createBaseSchema = z.object({

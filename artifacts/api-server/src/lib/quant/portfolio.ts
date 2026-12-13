@@ -100,7 +100,7 @@ async function searchHoldingCandidates(
 ): Promise<TickerSearchCandidate[]> {
   const candidates: TickerSearchCandidate[] = [];
   const isin = holding.isin?.trim().toUpperCase();
-  if (!isin || isin.startsWith("INF")) return candidates;
+  if (!isin) return candidates;
   try {
     for (const hit of await searchTickers(isin, market)) {
       candidates.push({

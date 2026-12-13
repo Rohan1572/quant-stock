@@ -167,9 +167,7 @@ function parseGrowwMatrix(matrix: unknown[][]): ParsedPortfolioHolding[] {
     else if (ticker) exchange = "NSE";
     let error: string | undefined;
 
-    if (isin.startsWith("INF")) {
-      error = "Mutual fund or ETF: automatic ticker mapping is not supported";
-    } else if (!ticker) {
+    if (!ticker) {
       error = "Ticker will be resolved from the ISIN";
     }
     if (quantity == null || quantity <= 0)

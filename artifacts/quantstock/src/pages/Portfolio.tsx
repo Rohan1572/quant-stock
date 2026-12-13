@@ -136,9 +136,7 @@ export default function Portfolio() {
       const parsed = await parsePortfolioFile(file);
       // Rows whose ISIN is not in the hard-coded map get their ticker
       // resolved by searching Yahoo with the ISIN itself.
-      const unmappedEquities = parsed.filter(
-        (holding) => !holding.ticker && !holding.isin?.startsWith("INF"),
-      );
+      const unmappedEquities = parsed.filter((holding) => !holding.ticker);
       // Why recursive instead of a for-loop retry: the second attempt must
       // wait for the first to fail (SonarLint S9382 flags await-in-loop).
       const searchYahoo = async (
@@ -169,7 +167,7 @@ export default function Portfolio() {
           // Yahoo resolves the ISIN identifier itself, so the top hit is
           // trusted without further checks (prefer the NSE listing).
           const isin = holding.isin?.trim().toUpperCase();
-          if (!isin || isin.startsWith("INF")) return holding;
+          if (!isin) return holding;
           const byIsin = await searchYahoo(isin);
           const match =
             byIsin.find((candidate) => candidate.ticker.endsWith(".NS")) ??

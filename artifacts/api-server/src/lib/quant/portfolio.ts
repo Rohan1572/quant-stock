@@ -30,9 +30,7 @@ interface PortfolioAction {
 export type PortfolioAnalysisStatus = "complete" | "partial" | "blocked";
 
 export type ExcludedHoldingReason =
-  | "missing_price"
-  | "missing_score"
-  | "candidate_data_unavailable";
+  "missing_price" | "missing_score" | "candidate_data_unavailable";
 
 export interface ExcludedHolding {
   ticker: string;
@@ -125,7 +123,10 @@ export async function analyzePortfolio(input: {
       warnings.push(
         `${holding.ticker}: stale or missing price; quantity actions blocked`,
       );
-      excludedHoldings.push({ ticker: holding.ticker, reason: "missing_price" });
+      excludedHoldings.push({
+        ticker: holding.ticker,
+        reason: "missing_price",
+      });
       continue;
     }
     positions.push({
@@ -165,7 +166,10 @@ export async function analyzePortfolio(input: {
       warnings.push(
         `${position.ticker}: score unavailable; no sell recommendation`,
       );
-      excludedHoldings.push({ ticker: position.ticker, reason: "missing_score" });
+      excludedHoldings.push({
+        ticker: position.ticker,
+        reason: "missing_score",
+      });
       continue;
     }
     scoredCount += 1;

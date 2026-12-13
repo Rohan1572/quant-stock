@@ -121,7 +121,7 @@ export default function Portfolio() {
     setChanged(true);
   }
 
-  async function uploadFile(file: File) {
+  async function uploadFile(file: File, isReUpload = false) {
     setLoading(true);
     setError("");
     try {
@@ -176,7 +176,9 @@ export default function Portfolio() {
       const withFallback = parsed.map(
         (holding) => resolvedByRow.get(holding.rowNumber) ?? holding,
       );
-      if (portfolio) {
+      if (portfolio || isReUpload) {
+        // When a portfolio already exists or this is an explicit re-upload,
+        // fully replace the current holdings with the newly uploaded file.
         setHoldings(withFallback);
         setChanged(true);
         setError("");
@@ -191,6 +193,17 @@ export default function Portfolio() {
     } finally {
       setLoading(false);
     }
+  }
+
+  function triggerReUpload() {
+    if (holdings.length === 0 && !portfolio) return;
+    if (
+      !window.confirm(
+        "Replace all current holdings with a new uploaded file? Unsaved changes will be lost.",
+      )
+    )
+      return;
+    fileRef.current?.click();
   }
 
   async function createPortfolio() {
@@ -458,7 +471,10 @@ export default function Portfolio() {
   let blockedHoldingsLabel = "none";
   if (excludedEntries.length > 0) {
     blockedHoldingsLabel = excludedEntries
-      .map((e) => `${e.ticker} (${excludedReasonLabel[e.reason ?? ""] ?? e.reason ?? "excluded"})`)
+      .map(
+        (e) =>
+          `${e.ticker} (${excludedReasonLabel[e.reason ?? ""] ?? e.reason ?? "excluded"})`,
+      )
       .join(", ");
   } else if (Array.isArray(analysis?.blockedHoldings)) {
     blockedHoldingsLabel = analysis.blockedHoldings.join(", ");
@@ -566,20 +582,23 @@ export default function Portfolio() {
                   Start manually
                 </Button>
               </div>
-              <input
-                ref={fileRef}
-                type="file"
-                accept=".csv,.xlsx"
-                className="hidden"
-                onChange={(event) =>
-                  event.target.files?.[0] &&
-                  void uploadFile(event.target.files[0])
-                }
-              />
             </CardContent>
           </Card>
         </div>
       )}
+
+      {/* Hidden file input used for both initial uploads and re-uploads. */}
+      <input
+        ref={fileRef}
+        type="file"
+        accept=".csv,.xlsx"
+        className="hidden"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (!file) return;
+          void uploadFile(file, Boolean(portfolio || holdings.length > 0));
+        }}
+      />
 
       {!portfolio && error && (
         <p role="alert" aria-live="polite" className="text-sm text-destructive">
@@ -755,6 +774,13 @@ export default function Portfolio() {
               <Button variant="outline" onClick={addHolding}>
                 Add Stock
               </Button>
+              <Button
+                variant="outline"
+                onClick={triggerReUpload}
+                disabled={loading}
+              >
+                <Upload className="w-4 h-4 mr-2" /> Re-upload portfolio file
+              </Button>
               {portfolio && (
                 <Button
                   variant="destructive"
@@ -806,7 +832,10 @@ export default function Portfolio() {
           <CardHeader>
             <CardTitle>{analysisTitle}</CardTitle>
             {analysisStatus !== "complete" && (
-              <div aria-live="polite" className="mt-2 rounded-lg border border-amber-400 bg-amber-100 p-3 text-sm">
+              <div
+                aria-live="polite"
+                className="mt-2 rounded-lg border border-amber-400 bg-amber-100 p-3 text-sm"
+              >
                 {analysisStatus === "partial"
                   ? "Partial preview: recommendations below are based on the analysable holdings only; excluded positions are listed with reasons and are provisional."
                   : "Complete analysis blocked: no held ticker had usable price and score data, so no recommendations are generated."}{" "}

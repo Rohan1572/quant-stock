@@ -105,7 +105,9 @@ describe("portfolio rules", () => {
     assert.equal(PORTFOLIO_PROFILES.conservative.maxPosition, 12);
     assert.equal(PORTFOLIO_PROFILES.balanced.maxPosition, 15);
     assert.equal(PORTFOLIO_PROFILES.growth.maxPosition, 20);
-    assert.equal(PORTFOLIO_PROFILES.balanced.maxTurnover, 30);
+    assert.equal(PORTFOLIO_PROFILES.conservative.maxTurnover, 100);
+    assert.equal(PORTFOLIO_PROFILES.balanced.maxTurnover, 100);
+    assert.equal(PORTFOLIO_PROFILES.growth.maxTurnover, 100);
     assert.ok(PORTFOLIO_PROFILES.balanced.minTradeNotional >= 500);
   });
 });

@@ -124,6 +124,17 @@
   * {
     @apply border-border;
   }
+  /* Hide the browser's native number-input spinners (the light up/down
+     arrows), which clash with the app's custom − / + steppers and dark UI. */
+  input[type="number"]::-webkit-outer-spin-button,
+  input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
   body {
     @apply font-sans antialiased bg-background text-foreground;
   }

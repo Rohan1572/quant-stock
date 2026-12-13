@@ -139,19 +139,29 @@ export default function Portfolio() {
       const unmappedEquities = parsed.filter(
         (holding) => !holding.ticker && !holding.isin?.startsWith("INF"),
       );
-      const searchYahoo = async (query: string) => {
+      // Why recursive instead of a for-loop retry: the second attempt must
+      // wait for the first to fail (SonarLint S9382 flags await-in-loop).
+      const searchYahoo = async (
+        query: string,
+        allowRetry = true,
+      ): Promise<
+        Array<{ ticker: string; companyName: string; exchange: string }>
+      > => {
         try {
           const response = await fetch(
             `/api/stocks/search?q=${encodeURIComponent(query)}&market=india`,
           );
-          if (!response.ok) return [];
+          if (!response.ok) {
+            return allowRetry ? searchYahoo(query, false) : [];
+          }
           return (await response.json()) as Array<{
             ticker: string;
             companyName: string;
             exchange: string;
           }>;
         } catch {
-          return [];
+          // One retry, then resolve as "not found".
+          return allowRetry ? searchYahoo(query, false) : [];
         }
       };
       const resolvedEquities = await Promise.all(
@@ -164,7 +174,13 @@ export default function Portfolio() {
           const match =
             byIsin.find((candidate) => candidate.ticker.endsWith(".NS")) ??
             byIsin[0];
-          if (!match) return holding;
+          if (!match) {
+            return {
+              ...holding,
+              error:
+                "ISIN lookup did not find a ticker on Yahoo Finance — enter the ticker manually",
+            };
+          }
           return {
             ...holding,
             ticker: match.ticker,

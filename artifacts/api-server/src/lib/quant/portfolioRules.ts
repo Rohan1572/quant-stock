@@ -8,7 +8,7 @@ export const PORTFOLIO_PROFILES = {
     cashFloor: 5,
     band: 5,
     midpoint: 25,
-    maxTurnover: 20,
+    maxTurnover: 100,
     minTradeNotional: 500,
   },
   balanced: {
@@ -17,7 +17,7 @@ export const PORTFOLIO_PROFILES = {
     cashFloor: 3,
     band: 4,
     midpoint: 20,
-    maxTurnover: 30,
+    maxTurnover: 100,
     minTradeNotional: 500,
   },
   growth: {
@@ -26,7 +26,7 @@ export const PORTFOLIO_PROFILES = {
     cashFloor: 1,
     band: 3,
     midpoint: 15,
-    maxTurnover: 40,
+    maxTurnover: 100,
     minTradeNotional: 500,
   },
 } as const;

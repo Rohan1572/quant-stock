@@ -1,6 +1,16 @@
 import app from "./app";
 import { logger } from "./lib/logger";
 
+// On serverless (Vercel) an unhandled rejection kills the invocation
+// (FUNCTION_INVOCATION_FAILED) instead of reaching Express's error
+// middleware. Log and keep serving; the route still answers normally.
+process.on("unhandledRejection", (reason) => {
+  logger.error({ err: reason }, "Unhandled promise rejection");
+});
+process.on("uncaughtException", (err) => {
+  logger.error({ err }, "Uncaught exception");
+});
+
 const rawPort = process.env["PORT"];
 
 if (!rawPort) {

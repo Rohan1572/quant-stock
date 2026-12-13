@@ -29,7 +29,9 @@ export function MarketToggle({
           onClick={() => selectMarket(value)}
           className={cn(
             "rounded-md font-medium transition-colors",
-            compact ? "px-2.5 py-1.5 text-xs" : "px-4 py-2 text-sm",
+            compact
+              ? "min-h-9 px-2.5 py-1.5 text-xs sm:min-h-0"
+              : "min-h-11 px-4 py-2 text-sm sm:min-h-9",
             market === value
               ? "bg-primary text-primary-foreground shadow-sm"
               : "text-muted-foreground hover:text-foreground",

@@ -16,8 +16,11 @@ export default function NotFound() {
         The stock or page you're looking for doesn't exist or is currently
         unavailable in our database.
       </p>
-      <Link href="/">
-        <Button size="lg" className="font-bold">
+      <Link href="/" className="w-full max-w-xs sm:w-auto">
+        <Button
+          size="lg"
+          className="min-h-12 w-full font-bold sm:min-h-10 sm:w-auto"
+        >
           Return to Terminal
         </Button>
       </Link>

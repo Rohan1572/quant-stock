@@ -126,12 +126,16 @@ export function PositionCard({
               )}
             </div>
           </div>
-          <div className="flex gap-2">
-            <Button onClick={handleSave} className="flex-1">
+          <div className="flex flex-col-reverse gap-2 sm:flex-row">
+            <Button onClick={handleSave} className="min-h-11 flex-1 sm:min-h-9">
               Save Position
             </Button>
             {holding && (
-              <Button variant="outline" onClick={() => setEditing(false)}>
+              <Button
+                variant="outline"
+                className="min-h-11 sm:min-h-9"
+                onClick={() => setEditing(false)}
+              >
                 Cancel
               </Button>
             )}
@@ -176,23 +180,27 @@ export function PositionCard({
             <Wallet className="w-4 h-4 text-primary" />
             My Position
           </CardTitle>
-          <div className="flex gap-1">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7"
-              onClick={handleEdit}
-            >
-              <Pencil className="w-3.5 h-3.5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7 text-destructive hover:text-destructive"
-              onClick={handleClear}
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </Button>
+          <div className="-mr-2 flex gap-1 sm:mr-0">
+            <div className="-mr-4 flex items-center gap-1 sm:mr-0">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-11 w-11 sm:h-7 sm:w-7"
+                aria-label="Edit holding"
+                onClick={handleEdit}
+              >
+                <Pencil className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-11 w-11 text-destructive hover:text-destructive sm:h-7 sm:w-7"
+                aria-label="Remove holding"
+                onClick={handleClear}
+              >
+                <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              </Button>
+            </div>
           </div>
         </div>
       </CardHeader>
@@ -236,7 +244,7 @@ export function PositionCard({
               What This Means For You
             </span>
           </div>
-          <div className="flex items-start gap-3">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:gap-3">
             <Badge
               variant={colors.badge}
               className="shrink-0 text-sm px-3 py-1 font-bold uppercase tracking-wide flex items-center gap-1.5"

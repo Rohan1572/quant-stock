@@ -31,7 +31,7 @@ export function PriceChart({ ticker, range, currency }: ChartProps) {
   if (isLoading) {
     return (
       <Skeleton
-        className="w-full h-full min-h-[300px]"
+        className="h-full min-h-[240px] w-full sm:min-h-[300px]"
         data-testid="chart-skeleton"
       />
     );
@@ -40,7 +40,7 @@ export function PriceChart({ ticker, range, currency }: ChartProps) {
   const lastPoint = data?.points.at(-1);
   if (isError || !data || !lastPoint) {
     return (
-      <div className="w-full h-full min-h-[300px] flex items-center justify-center bg-muted/20 border border-dashed rounded-xl">
+      <div className="flex h-full min-h-[240px] w-full items-center justify-center bg-muted/20 border border-dashed rounded-xl sm:min-h-[300px]">
         <span className="text-muted-foreground text-sm">
           Price history unavailable
         </span>
@@ -70,12 +70,17 @@ export function PriceChart({ ticker, range, currency }: ChartProps) {
     return formatCurrency(tickItem, currency, 0);
   };
 
+  const isCompact = typeof window !== "undefined" && window.innerWidth < 480;
+
   const minPrice = Math.min(...data.points.map((p) => p.close));
   const maxPrice = Math.max(...data.points.map((p) => p.close));
   const padding = (maxPrice - minPrice) * 0.1;
 
   return (
-    <div className="w-full h-[300px]" data-testid={`price-chart-${range}`}>
+    <div
+      className="h-[240px] w-full touch-pan-y sm:h-[300px]"
+      data-testid={`price-chart-${range}`}
+    >
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart
           data={data.points}
@@ -117,8 +122,8 @@ export function PriceChart({ ticker, range, currency }: ChartProps) {
             fontSize={12}
             tickLine={false}
             axisLine={false}
-            width={60}
-            dx={-10}
+            width={isCompact ? 52 : 60}
+            dx={isCompact ? -4 : -10}
             orientation="right"
           />
           <Tooltip

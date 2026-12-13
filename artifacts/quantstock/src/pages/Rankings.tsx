@@ -85,18 +85,19 @@ function formatNextRefresh(iso: string | null | undefined): string {
 // ── Row skeleton ─────────────────────────────────────────────────────────────
 function RowSkeleton() {
   return (
-    <div className="flex items-center gap-4 px-4 py-3 border-b last:border-0">
+    <div className="flex items-center gap-3 px-3 py-3 border-b last:border-0 sm:gap-4 sm:px-4">
       <Skeleton className="w-8 h-4 shrink-0" />
       <div className="flex-1 space-y-1.5">
         <Skeleton className="h-4 w-28" />
         <Skeleton className="h-3 w-40" />
+        <Skeleton className="h-2 w-full max-w-40 sm:hidden" />
       </div>
-      <Skeleton className="h-6 w-16 rounded-full hidden sm:block" />
+      <Skeleton className="h-6 w-16 rounded-full" />
       <div className="w-32 hidden md:block space-y-1">
         <Skeleton className="h-2 w-full" />
         <Skeleton className="h-3 w-8" />
       </div>
-      <Skeleton className="h-6 w-20 rounded-md" />
+      <Skeleton className="h-6 w-20 rounded-md hidden sm:block" />
     </div>
   );
 }
@@ -228,13 +229,13 @@ export default function Rankings() {
 
   return (
     <div className="flex-1 w-full bg-background">
-      <div className="container max-w-5xl mx-auto py-8 px-4">
+      <div className="container max-w-5xl mx-auto px-3 py-5 sm:px-4 sm:py-8">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
           <div>
             <div className="flex items-center gap-2 mb-1">
               <Trophy className="w-6 h-6 text-primary" />
-              <h1 className="text-3xl font-extrabold tracking-tight">
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
                 {market === "india" ? "Top Indian Stocks" : "Top US Stocks"}
               </h1>
             </div>
@@ -247,7 +248,7 @@ export default function Rankings() {
             </p>
           </div>
 
-          <div className="flex flex-col items-end gap-2 shrink-0">
+          <div className="flex flex-col items-start gap-2 shrink-0 sm:items-end">
             <Button
               onClick={handleRefresh}
               disabled={!canRefresh}
@@ -281,34 +282,42 @@ export default function Rankings() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Filter by ticker or company…"
-                className="w-full h-9 pl-9 pr-9 rounded-md border border-input bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring font-mono"
+                aria-label="Filter rankings by ticker or company"
+                enterKeyHint="search"
+                className="w-full h-11 sm:h-9 pl-9 pr-11 rounded-md border border-input bg-background text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-ring font-mono"
               />
               {searchQuery && (
                 <button
                   onClick={() => setSearchQuery("")}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  aria-label="Clear filter"
+                  className="absolute right-1 top-1/2 flex min-h-11 min-w-11 -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground sm:min-h-0 sm:min-w-0"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-4 h-4" />
                 </button>
               )}
             </div>
-            <div className="flex flex-wrap gap-1.5">
+            <fieldset className="scroll-thin -mx-3 flex gap-1.5 overflow-x-auto px-3 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
+              <legend className="sr-only">Filter by sector</legend>
               <button
+                type="button"
+                aria-pressed={!activeSector}
                 onClick={() => setActiveSector(null)}
-                className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors ${!activeSector ? "bg-primary text-primary-foreground border-primary" : "bg-background border-border text-muted-foreground hover:border-primary/50 hover:text-foreground"}`}
+                className={`min-h-11 shrink-0 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors sm:min-h-0 sm:py-1 ${!activeSector ? "bg-primary text-primary-foreground border-primary" : "bg-background border-border text-muted-foreground hover:border-primary/50 hover:text-foreground"}`}
               >
                 All sectors
               </button>
               {ALL_SECTORS.map((s) => (
                 <button
+                  type="button"
                   key={s}
+                  aria-pressed={activeSector === s}
                   onClick={() => setActiveSector(activeSector === s ? null : s)}
-                  className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors ${activeSector === s ? "bg-primary text-primary-foreground border-primary" : "bg-background border-border text-muted-foreground hover:border-primary/50 hover:text-foreground"}`}
+                  className={`min-h-11 shrink-0 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors sm:min-h-0 sm:py-1 ${activeSector === s ? "bg-primary text-primary-foreground border-primary" : "bg-background border-border text-muted-foreground hover:border-primary/50 hover:text-foreground"}`}
                 >
                   {s}
                 </button>
               ))}
-            </div>
+            </fieldset>
           </div>
         )}
 
@@ -403,7 +412,7 @@ export default function Rankings() {
                     key={item.ticker}
                     href={`/stocks/${encodeURIComponent(item.ticker)}?market=${market}`}
                   >
-                    <div className="grid grid-cols-[3rem_1fr_auto] sm:grid-cols-[3rem_1fr_7rem_9rem_6rem_4rem] gap-2 px-4 py-3 border-b last:border-0 items-center hover:bg-secondary/40 transition-colors cursor-pointer group">
+                    <div className="grid grid-cols-[2.5rem_1fr_auto] sm:grid-cols-[3rem_1fr_7rem_9rem_6rem_4rem] gap-2 px-3 py-3 sm:px-4 border-b last:border-0 items-center hover:bg-secondary/40 transition-colors cursor-pointer group">
                       {/* Rank */}
                       <div
                         className={`text-center font-mono font-bold text-sm ${
@@ -429,7 +438,7 @@ export default function Rankings() {
                           </span>
                           <Badge
                             variant="outline"
-                            className="text-[10px] px-1.5 py-0 hidden sm:inline-flex shrink-0"
+                            className="text-[10px] px-1.5 py-0 shrink-0"
                           >
                             {getExchangeLabel(item.ticker, market)}
                           </Badge>
@@ -438,10 +447,44 @@ export default function Rankings() {
                           {item.companyName}
                         </div>
                         {item.sector && (
-                          <div className="text-[10px] text-muted-foreground/60 truncate hidden sm:block">
+                          <div className="truncate text-[11px] text-muted-foreground/70">
                             {item.sector}
                           </div>
                         )}
+                        {/* Score essentials stay visible on mobile (full bar is
+                            sm+); nothing is hidden, it just re-flows. */}
+                        <div className="mt-1.5 flex items-center gap-2 sm:hidden">
+                          <Progress
+                            value={item.adjustedScore}
+                            indicatorColor={scoreColor(item.adjustedScore)}
+                            className="h-1.5 flex-1 bg-secondary"
+                            aria-label={`Score ${Math.round(item.adjustedScore)} of 100`}
+                          />
+                          <span
+                            className={`font-mono text-xs font-bold ${scoreTextColor(item.adjustedScore)}`}
+                          >
+                            {Math.round(item.adjustedScore)}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap gap-x-1.5 text-[11px] text-muted-foreground sm:hidden">
+                          <span>Conf {Math.round(item.confidence)}%</span>
+                          {item.confidenceLevel && (
+                            <span
+                              className={`uppercase ${CONFIDENCE_LEVEL_CLASS[item.confidenceLevel] ?? CONFIDENCE_LEVEL_CLASS.moderate}`}
+                            >
+                              {item.confidenceLevel}
+                            </span>
+                          )}
+                          <span className="font-mono">
+                            · {formatRelativeTime(item.computedAt)}
+                          </span>
+                          {item.scoreRange && (
+                            <span className="font-mono">
+                              ({Math.round(item.scoreRange.low)}–
+                              {Math.round(item.scoreRange.high)})
+                            </span>
+                          )}
+                        </div>
                       </div>
 
                       {/* Recommendation badge */}
@@ -459,13 +502,13 @@ export default function Rankings() {
                           {sentiment === "hold" && (
                             <Minus className="w-3 h-3" />
                           )}
-                          <span className="hidden sm:inline">
+                          <span>
                             {formatRecommendation(item.recommendation)}
                           </span>
                         </Badge>
                       </div>
 
-                      {/* Score bar — hidden on mobile */}
+                      {/* Score bar (compact version shown inline on mobile) */}
                       <div className="hidden sm:block">
                         <div className="flex items-center gap-2">
                           <Progress

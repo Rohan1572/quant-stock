@@ -775,10 +775,10 @@ export default function Portfolio() {
   }
 
   return (
-    <div className="container mx-auto p-4 md:p-8 space-y-6 max-w-6xl">
-      <div className="flex items-center justify-between">
+    <div className="container mx-auto p-3 sm:p-4 md:p-8 space-y-6 max-w-6xl">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-3xl font-bold flex items-center gap-2">
+          <h1 className="text-2xl sm:text-3xl font-bold flex items-center gap-2">
             <BriefcaseBusiness className="w-7 h-7" /> Portfolio
           </h1>
           <p className="text-muted-foreground">
@@ -846,10 +846,10 @@ export default function Portfolio() {
                   placeholder="Choose 10 digits"
                 />
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-col gap-2 sm:flex-row">
                 <Button
                   variant="outline"
-                  className="flex-1"
+                  className="min-h-11 flex-1 sm:min-h-9"
                   onClick={() => fileRef.current?.click()}
                   disabled={loading}
                 >
@@ -857,7 +857,7 @@ export default function Portfolio() {
                 </Button>
                 <Button
                   variant="outline"
-                  className="flex-1"
+                  className="min-h-11 flex-1 sm:min-h-9"
                   onClick={() => {
                     setHoldings([
                       {
@@ -969,7 +969,7 @@ export default function Portfolio() {
                 <Label htmlFor="risk">Risk profile</Label>
                 <select
                   id="risk"
-                  className="flex h-10 w-full rounded-md border bg-background px-3"
+                  className="flex h-11 w-full rounded-md border bg-background px-3 text-base sm:h-10 sm:text-sm"
                   value={riskProfile}
                   onChange={(event) => {
                     setRiskProfile(event.target.value as typeof riskProfile);
@@ -985,7 +985,7 @@ export default function Portfolio() {
                 <Label htmlFor="salePolicy">Sale proceeds</Label>
                 <select
                   id="salePolicy"
-                  className="flex h-10 w-full rounded-md border bg-background px-3"
+                  className="flex h-11 w-full rounded-md border bg-background px-3 text-base sm:h-10 sm:text-sm"
                   value={salePolicy}
                   onChange={(event) => {
                     setSalePolicy(event.target.value as typeof salePolicy);
@@ -1000,33 +1000,49 @@ export default function Portfolio() {
               </div>
             </div>
 
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Ticker</TableHead>
-                  <TableHead>Shares</TableHead>
-                  <TableHead>Average cost</TableHead>
-                  <TableHead>Import status</TableHead>
-                  <TableHead />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {holdings.map((holding, index) => (
-                  <TableRow key={holding.clientId}>
-                    <TableCell>
+            {/* Mobile: one stacked card per holding — every field stays
+                visible and editable, nothing is squeezed or hidden. */}
+            <div className="space-y-3 md:hidden">
+              {holdings.map((holding, index) => (
+                <div
+                  key={holding.clientId}
+                  className="space-y-3 rounded-lg border p-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <Label htmlFor={`m-ticker-${holding.clientId}`}>
+                        Ticker
+                      </Label>
                       <Input
+                        id={`m-ticker-${holding.clientId}`}
+                        autoCapitalize="characters"
+                        autoCorrect="off"
                         value={holding.ticker}
                         onChange={(event) =>
                           updateHolding(index, "ticker", event.target.value)
                         }
                       />
-                    </TableCell>
-                    <TableCell>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="mt-5 shrink-0 text-destructive hover:text-destructive"
+                      aria-label={`Remove ${holding.ticker || "this holding"}`}
+                      onClick={() => deleteHolding(index)}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <Label htmlFor={`m-shares-${holding.clientId}`}>
+                        Shares
+                      </Label>
                       <div className="flex items-center gap-1">
                         <Button
                           variant="outline"
                           size="icon"
-                          className="h-9 w-9 shrink-0"
+                          className="h-11 w-11 shrink-0 sm:h-9 sm:w-9"
                           aria-label={`Decrease shares for ${holding.ticker || "this holding"}`}
                           disabled={holding.quantity <= 0}
                           onClick={() => stepQuantity(index, -1)}
@@ -1034,7 +1050,9 @@ export default function Portfolio() {
                           <Minus className="h-4 w-4" />
                         </Button>
                         <Input
+                          id={`m-shares-${holding.clientId}`}
                           type="number"
+                          inputMode="decimal"
                           min="0"
                           className="min-w-0 flex-1 text-center"
                           value={holding.quantity}
@@ -1045,54 +1063,152 @@ export default function Portfolio() {
                         <Button
                           variant="outline"
                           size="icon"
-                          className="h-9 w-9 shrink-0"
+                          className="h-11 w-11 shrink-0 sm:h-9 sm:w-9"
                           aria-label={`Increase shares for ${holding.ticker || "this holding"}`}
                           onClick={() => stepQuantity(index, 1)}
                         >
                           <Plus className="h-4 w-4" />
                         </Button>
                       </div>
-                    </TableCell>
-                    <TableCell>
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor={`m-cost-${holding.clientId}`}>
+                        Average cost
+                      </Label>
                       <Input
+                        id={`m-cost-${holding.clientId}`}
                         type="number"
+                        inputMode="decimal"
                         min="0"
                         value={holding.avgCost}
                         onChange={(event) =>
                           updateHolding(index, "avgCost", event.target.value)
                         }
                       />
-                    </TableCell>
-                    <TableCell>
-                      {holding.error ? (
-                        <span className="text-xs text-destructive">
-                          {holding.error}
-                        </span>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">
-                          Ready
-                        </span>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => deleteHolding(index)}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
-                    </TableCell>
+                    </div>
+                  </div>
+                  <p
+                    className={
+                      holding.error
+                        ? "text-xs text-destructive"
+                        : "text-xs text-muted-foreground"
+                    }
+                  >
+                    {holding.error ? holding.error : "Ready"}
+                  </p>
+                </div>
+              ))}
+              {holdings.length === 0 && (
+                <p className="py-6 text-center text-sm text-muted-foreground">
+                  No holdings yet.
+                </p>
+              )}
+            </div>
+
+            <div className="hidden md:block">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Ticker</TableHead>
+                    <TableHead>Shares</TableHead>
+                    <TableHead>Average cost</TableHead>
+                    <TableHead>Import status</TableHead>
+                    <TableHead />
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" onClick={addHolding}>
+                </TableHeader>
+                <TableBody>
+                  {holdings.map((holding, index) => (
+                    <TableRow key={holding.clientId}>
+                      <TableCell>
+                        <Input
+                          value={holding.ticker}
+                          onChange={(event) =>
+                            updateHolding(index, "ticker", event.target.value)
+                          }
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-1">
+                          <Button
+                            variant="outline"
+                            size="icon"
+                            className="h-9 w-9 shrink-0"
+                            aria-label={`Decrease shares for ${holding.ticker || "this holding"}`}
+                            disabled={holding.quantity <= 0}
+                            onClick={() => stepQuantity(index, -1)}
+                          >
+                            <Minus className="h-4 w-4" />
+                          </Button>
+                          <Input
+                            type="number"
+                            min="0"
+                            className="min-w-0 flex-1 text-center"
+                            value={holding.quantity}
+                            onChange={(event) =>
+                              updateHolding(
+                                index,
+                                "quantity",
+                                event.target.value,
+                              )
+                            }
+                          />
+                          <Button
+                            variant="outline"
+                            size="icon"
+                            className="h-9 w-9 shrink-0"
+                            aria-label={`Increase shares for ${holding.ticker || "this holding"}`}
+                            onClick={() => stepQuantity(index, 1)}
+                          >
+                            <Plus className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <Input
+                          type="number"
+                          min="0"
+                          value={holding.avgCost}
+                          onChange={(event) =>
+                            updateHolding(index, "avgCost", event.target.value)
+                          }
+                        />
+                      </TableCell>
+                      <TableCell>
+                        {holding.error ? (
+                          <span className="text-xs text-destructive">
+                            {holding.error}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">
+                            Ready
+                          </span>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => deleteHolding(index)}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+              <Button
+                variant="outline"
+                className="min-h-11 sm:min-h-9"
+                onClick={addHolding}
+              >
                 Add Stock
               </Button>
               <Button
                 variant="outline"
+                className="min-h-11 sm:min-h-9"
                 onClick={triggerReUpload}
                 disabled={loading}
               >
@@ -1101,6 +1217,7 @@ export default function Portfolio() {
               {portfolio && (
                 <Button
                   variant="destructive"
+                  className="min-h-11 sm:min-h-9"
                   onClick={() => void deletePortfolio()}
                   disabled={loading}
                 >
@@ -1109,6 +1226,7 @@ export default function Portfolio() {
               )}
               {!portfolio ? (
                 <Button
+                  className="min-h-11 w-full sm:min-h-9 sm:w-auto"
                   onClick={() => void createPortfolio()}
                   disabled={loading}
                 >
@@ -1118,12 +1236,14 @@ export default function Portfolio() {
                 <>
                   <Button
                     variant="outline"
+                    className="min-h-11 sm:min-h-9"
                     onClick={() => void saveAndMaybeReassess(false)}
                     disabled={!changed || loading}
                   >
                     <Save className="w-4 h-4 mr-2" /> Save Holdings
                   </Button>
                   <Button
+                    className="min-h-11 sm:min-h-9"
                     onClick={() => void saveAndMaybeReassess(true)}
                     disabled={loading}
                   >
@@ -1162,7 +1282,7 @@ export default function Portfolio() {
             )}
           </CardHeader>
           <CardContent className="space-y-3">
-            <div className="grid sm:grid-cols-4 gap-3 text-sm">
+            <div className="grid grid-cols-2 gap-3 text-sm lg:grid-cols-4">
               <div>
                 <b>Fresh budget</b>
                 <div>
@@ -1348,6 +1468,7 @@ export default function Portfolio() {
                               variant="ghost"
                               size="sm"
                               aria-expanded={isExpanded}
+                              className="min-h-11 sm:min-h-8"
                               aria-label={`Why ${action.ticker}?`}
                               onClick={() => toggleActionDetail(key)}
                             >
@@ -1468,6 +1589,7 @@ export default function Portfolio() {
                                   variant="ghost"
                                   size="sm"
                                   aria-expanded={isExpanded}
+                                  className="min-h-11 sm:min-h-8"
                                   aria-label={`Why hold ${action.ticker}?`}
                                   onClick={() => toggleActionDetail(key)}
                                 >

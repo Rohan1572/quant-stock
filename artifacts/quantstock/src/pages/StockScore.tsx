@@ -142,7 +142,7 @@ function ConfidenceBreakdownBar({
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)}
-        className="w-full text-[11px] text-muted-foreground hover:text-foreground transition-colors flex items-center justify-center gap-1"
+        className="flex min-h-11 w-full items-center justify-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors sm:min-h-0 sm:text-[11px]"
       >
         What drives confidence
         {expanded ? (
@@ -325,7 +325,7 @@ export default function StockScore() {
 
   if (isStockError || isScoreError) {
     return (
-      <div className="flex-1 container max-w-5xl mx-auto py-8 px-4 flex flex-col items-center justify-center text-center">
+      <div className="flex-1 container max-w-5xl mx-auto px-3 py-8 sm:px-4 flex flex-col items-center justify-center text-center">
         <ShieldAlert className="w-16 h-16 text-destructive mb-4" />
         <h2 className="text-2xl font-bold mb-2">Ticker Not Found</h2>
         <p className="text-muted-foreground mb-6">
@@ -390,7 +390,7 @@ export default function StockScore() {
 
   return (
     <div className="flex-1 w-full bg-background">
-      <div className="container max-w-5xl mx-auto py-8 px-4">
+      <div className="container max-w-5xl mx-auto px-3 py-5 sm:px-4 sm:py-8">
         {/* Header Section */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
           <div className="space-y-1">
@@ -407,8 +407,8 @@ export default function StockScore() {
               </>
             ) : (
               <>
-                <div className="flex items-center gap-3">
-                  <h1 className="text-3xl md:text-4xl font-extrabold tracking-tight font-mono">
+                <div className="flex flex-wrap items-center gap-3">
+                  <h1 className="break-all text-2xl sm:text-3xl md:text-4xl font-extrabold tracking-tight font-mono">
                     {stock?.ticker}
                   </h1>
                   <Badge variant="outline" className="text-sm">
@@ -431,7 +431,7 @@ export default function StockScore() {
             )}
           </div>
 
-          <div className="flex flex-col items-start md:items-end p-4 bg-card rounded-xl border shadow-sm mt-4 md:mt-0 min-w-[200px]">
+          <div className="flex w-full flex-col items-start p-4 bg-card rounded-xl border shadow-sm mt-4 md:mt-0 md:w-auto md:min-w-[200px] md:items-end">
             <span className="text-sm font-medium text-muted-foreground mb-1 uppercase tracking-wider">
               Current Price
             </span>
@@ -485,32 +485,45 @@ export default function StockScore() {
             <CardContent>{categoryScoresBody}</CardContent>
           </Card>
           <Card className="lg:col-span-2 shadow-sm">
-            <CardHeader className="flex flex-row items-center justify-between pb-2 border-b">
+            <CardHeader className="flex flex-col gap-3 pb-2 border-b sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <CardTitle>Price History</CardTitle>
               </div>
               <Tabs
                 value={chartRange}
                 onValueChange={(v) => setChartRange(v as ChartRange)}
-                className="w-auto"
+                className="w-full sm:w-auto"
+                aria-label="Chart time range"
               >
-                <TabsList className="grid w-full grid-cols-4 h-8">
-                  <TabsTrigger value="1m" className="text-xs px-2">
+                <TabsList className="grid h-11 w-full grid-cols-4 sm:h-8">
+                  <TabsTrigger
+                    value="1m"
+                    className="min-h-9 text-xs px-2 sm:min-h-0"
+                  >
                     1M
                   </TabsTrigger>
-                  <TabsTrigger value="6m" className="text-xs px-2">
+                  <TabsTrigger
+                    value="6m"
+                    className="min-h-9 text-xs px-2 sm:min-h-0"
+                  >
                     6M
                   </TabsTrigger>
-                  <TabsTrigger value="1y" className="text-xs px-2">
+                  <TabsTrigger
+                    value="1y"
+                    className="min-h-9 text-xs px-2 sm:min-h-0"
+                  >
                     1Y
                   </TabsTrigger>
-                  <TabsTrigger value="5y" className="text-xs px-2">
+                  <TabsTrigger
+                    value="5y"
+                    className="min-h-9 text-xs px-2 sm:min-h-0"
+                  >
                     5Y
                   </TabsTrigger>
                 </TabsList>
               </Tabs>
             </CardHeader>
-            <CardContent className="pt-6">
+            <CardContent className="pt-4 sm:pt-6 px-2 sm:px-6">
               <Suspense
                 fallback={
                   <div className="w-full h-[300px] rounded-xl border bg-muted/20 p-4">
@@ -542,7 +555,7 @@ export default function StockScore() {
             ) : (
               <div className="space-y-6">
                 {score?.fairValueEstimate != null && stock?.price != null && (
-                  <div className="p-4 rounded-xl border bg-secondary/30 flex items-center justify-between">
+                  <div className="flex flex-col gap-3 rounded-xl border bg-secondary/30 p-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <div className="text-sm font-medium text-muted-foreground mb-1">
                         DCF Fair Value Estimate
@@ -554,7 +567,7 @@ export default function StockScore() {
                         )}
                       </div>
                     </div>
-                    <div className="text-right">
+                    <div className="sm:text-right">
                       <div className="text-sm font-medium text-muted-foreground mb-1">
                         Upside / Downside
                       </div>
@@ -565,7 +578,7 @@ export default function StockScore() {
                           100;
                         return (
                           <div
-                            className={`text-xl font-bold flex items-center justify-end ${
+                            className={`text-xl font-bold flex items-center sm:justify-end ${
                               upside >= 0 ? "text-buy" : "text-sell"
                             }`}
                           >
@@ -668,7 +681,7 @@ export default function StockScore() {
         <div className="mb-12">
           <Button
             variant="outline"
-            className="w-full py-6 text-base font-medium shadow-sm hover:bg-secondary/50 border-dashed"
+            className="w-full min-h-12 py-3 text-base font-medium shadow-sm hover:bg-secondary/50 border-dashed sm:py-6"
             onClick={() => setShowDetails(!showDetails)}
             data-testid="button-toggle-details"
           >

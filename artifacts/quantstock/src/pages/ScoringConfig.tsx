@@ -183,12 +183,12 @@ export default function ScoringConfig() {
   };
 
   return (
-    <div className="flex-1 w-full bg-background p-6">
+    <div className="flex-1 w-full bg-background p-3 sm:p-6">
       <div className="container max-w-5xl mx-auto">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
           <div>
-            <h1 className="text-3xl font-extrabold tracking-tight flex items-center">
-              <Settings2 className="w-8 h-8 mr-3 text-primary" />
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight flex items-center">
+              <Settings2 className="w-7 h-7 sm:w-8 sm:h-8 mr-2 sm:mr-3 shrink-0 text-primary" />
               Scoring Configurations
             </h1>
             <p className="text-muted-foreground mt-2 max-w-2xl">
@@ -200,7 +200,7 @@ export default function ScoringConfig() {
           {!isEditing && (
             <Button
               onClick={() => startEdit()}
-              className="shadow-sm"
+              className="min-h-11 w-full shadow-sm sm:min-h-9 sm:w-auto"
               data-testid="button-create-override"
             >
               <Plus className="w-4 h-4 mr-2" /> Add Sector Override
@@ -356,7 +356,7 @@ export default function ScoringConfig() {
                   </div>
                 )}
 
-                <div className="flex items-center justify-between pt-4 border-t">
+                <div className="flex flex-col gap-3 pt-4 border-t sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex items-center gap-4 text-sm font-medium">
                     <span className="text-muted-foreground">Total Sum:</span>
                     <span
@@ -365,7 +365,7 @@ export default function ScoringConfig() {
                       {currentSum.toFixed(2)}
                     </span>
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:gap-3">
                     <Button
                       type="button"
                       variant="outline"
@@ -404,30 +404,15 @@ export default function ScoringConfig() {
               </div>
             ) : null}
             {!isLoading && configs && configs.length > 0 && (
-              <Table>
-                <TableHeader className="bg-secondary/40">
-                  <TableRow>
-                    <TableHead className="font-bold text-foreground">
-                      Target
-                    </TableHead>
-                    <TableHead className="text-right">Valuation</TableHead>
-                    <TableHead className="text-right">Health</TableHead>
-                    <TableHead className="text-right">Profit</TableHead>
-                    <TableHead className="text-right">Growth</TableHead>
-                    <TableHead className="text-right">Risk</TableHead>
-                    <TableHead className="text-right">Momentum</TableHead>
-                    <TableHead className="text-right w-24">Action</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
+              <>
+                {/* Mobile: stacked cards — every weight stays visible. */}
+                <div className="space-y-3 p-3 sm:hidden">
                   {configs.map((config) => (
-                    <TableRow
+                    <div
                       key={config.id}
-                      className={
-                        config.sector === null ? "bg-primary/5 font-medium" : ""
-                      }
+                      className={`rounded-lg border p-3 ${config.sector === null ? "border-primary/30 bg-primary/5" : ""}`}
                     >
-                      <TableCell>
+                      <div className="mb-2 flex items-center justify-between gap-2">
                         {config.sector === null ? (
                           <Badge
                             variant="default"
@@ -440,40 +425,148 @@ export default function ScoringConfig() {
                             {config.sector}
                           </span>
                         )}
-                      </TableCell>
-                      <TableCell className="text-right font-mono">
-                        {(config.valuationWeight * 100).toFixed(0)}%
-                      </TableCell>
-                      <TableCell className="text-right font-mono">
-                        {(config.financialHealthWeight * 100).toFixed(0)}%
-                      </TableCell>
-                      <TableCell className="text-right font-mono">
-                        {(config.profitabilityWeight * 100).toFixed(0)}%
-                      </TableCell>
-                      <TableCell className="text-right font-mono">
-                        {(config.growthWeight * 100).toFixed(0)}%
-                      </TableCell>
-                      <TableCell className="text-right font-mono">
-                        {(config.riskWeight * 100).toFixed(0)}%
-                      </TableCell>
-                      <TableCell className="text-right font-mono">
-                        {(config.momentumWeight * 100).toFixed(0)}%
-                      </TableCell>
-                      <TableCell className="text-right">
                         <Button
                           variant="ghost"
                           size="sm"
                           onClick={() => startEdit(config)}
-                          className="h-8 w-8 p-0"
+                          className="h-11 w-11 shrink-0 p-0 sm:h-8 sm:w-8"
+                          aria-label={`Edit ${config.sector || "platform default"} weights`}
                           data-testid={`button-edit-${config.sector || "default"}`}
                         >
                           <Edit2 className="w-4 h-4 text-muted-foreground hover:text-primary" />
                         </Button>
-                      </TableCell>
-                    </TableRow>
+                      </div>
+                      <dl className="grid grid-cols-3 gap-x-3 gap-y-2 text-sm">
+                        <div>
+                          <dt className="text-xs text-muted-foreground">
+                            Valuation
+                          </dt>
+                          <dd className="font-mono">
+                            {(config.valuationWeight * 100).toFixed(0)}%
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs text-muted-foreground">
+                            Health
+                          </dt>
+                          <dd className="font-mono">
+                            {(config.financialHealthWeight * 100).toFixed(0)}%
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs text-muted-foreground">
+                            Profit
+                          </dt>
+                          <dd className="font-mono">
+                            {(config.profitabilityWeight * 100).toFixed(0)}%
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs text-muted-foreground">
+                            Growth
+                          </dt>
+                          <dd className="font-mono">
+                            {(config.growthWeight * 100).toFixed(0)}%
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs text-muted-foreground">
+                            Risk
+                          </dt>
+                          <dd className="font-mono">
+                            {(config.riskWeight * 100).toFixed(0)}%
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs text-muted-foreground">
+                            Momentum
+                          </dt>
+                          <dd className="font-mono">
+                            {(config.momentumWeight * 100).toFixed(0)}%
+                          </dd>
+                        </div>
+                      </dl>
+                    </div>
                   ))}
-                </TableBody>
-              </Table>
+                </div>
+                <div className="hidden sm:block">
+                  <Table>
+                    <TableHeader className="bg-secondary/40">
+                      <TableRow>
+                        <TableHead className="font-bold text-foreground">
+                          Target
+                        </TableHead>
+                        <TableHead className="text-right">Valuation</TableHead>
+                        <TableHead className="text-right">Health</TableHead>
+                        <TableHead className="text-right">Profit</TableHead>
+                        <TableHead className="text-right">Growth</TableHead>
+                        <TableHead className="text-right">Risk</TableHead>
+                        <TableHead className="text-right">Momentum</TableHead>
+                        <TableHead className="text-right w-24">
+                          Action
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {configs.map((config) => (
+                        <TableRow
+                          key={config.id}
+                          className={
+                            config.sector === null
+                              ? "bg-primary/5 font-medium"
+                              : ""
+                          }
+                        >
+                          <TableCell>
+                            {config.sector === null ? (
+                              <Badge
+                                variant="default"
+                                className="shadow-none rounded"
+                              >
+                                Platform Default
+                              </Badge>
+                            ) : (
+                              <span className="font-medium text-foreground">
+                                {config.sector}
+                              </span>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-right font-mono">
+                            {(config.valuationWeight * 100).toFixed(0)}%
+                          </TableCell>
+                          <TableCell className="text-right font-mono">
+                            {(config.financialHealthWeight * 100).toFixed(0)}%
+                          </TableCell>
+                          <TableCell className="text-right font-mono">
+                            {(config.profitabilityWeight * 100).toFixed(0)}%
+                          </TableCell>
+                          <TableCell className="text-right font-mono">
+                            {(config.growthWeight * 100).toFixed(0)}%
+                          </TableCell>
+                          <TableCell className="text-right font-mono">
+                            {(config.riskWeight * 100).toFixed(0)}%
+                          </TableCell>
+                          <TableCell className="text-right font-mono">
+                            {(config.momentumWeight * 100).toFixed(0)}%
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => startEdit(config)}
+                              aria-label={`Edit ${config.sector || "platform default"} weights`}
+                              className="h-11 w-11 p-0 sm:h-8 sm:w-8"
+                              data-testid={`button-edit-${config.sector || "default"}`}
+                            >
+                              <Edit2 className="w-4 h-4 text-muted-foreground hover:text-primary" />
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </>
             )}
             {!isLoading && !(configs && configs.length > 0) && (
               <div className="p-8 text-center text-muted-foreground">

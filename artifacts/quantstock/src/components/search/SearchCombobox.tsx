@@ -51,9 +51,9 @@ export function SearchCombobox({
     },
   );
 
-  // Close dropdown when clicking outside
+  // Close dropdown when tapping/clicking outside (touch has no mousedown guarantee)
   useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
+    function handleClickOutside(event: MouseEvent | TouchEvent) {
       if (
         containerRef.current &&
         !containerRef.current.contains(event.target as Node)
@@ -62,7 +62,11 @@ export function SearchCombobox({
       }
     }
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("touchstart", handleClickOutside);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("touchstart", handleClickOutside);
+    };
   }, []);
 
   const handleSelect = (ticker: string) => {
@@ -98,6 +102,14 @@ export function SearchCombobox({
           />
           <Input
             type="search"
+            role="combobox"
+            aria-expanded={isOpen && query.length > 0}
+            aria-label="Search stocks"
+            aria-controls="stock-search-results"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="characters"
+            enterKeyHint="search"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -109,8 +121,8 @@ export function SearchCombobox({
             className={cn(
               "bg-card border-input focus-visible:border-primary font-mono uppercase",
               compact
-                ? "pl-8 pr-8 h-8 text-xs rounded-md border"
-                : "pl-12 pr-12 h-14 text-lg border-2 shadow-sm rounded-xl",
+                ? "pl-9 pr-8 h-11 sm:h-8 text-base sm:text-xs rounded-md border"
+                : "pl-12 pr-12 h-14 text-base sm:text-lg border-2 shadow-sm rounded-xl",
             )}
             data-testid="input-ticker-search"
           />
@@ -125,9 +137,10 @@ export function SearchCombobox({
           {!isLoading && query.length > 0 && (
             <button
               type="submit"
+              aria-label="Search"
               className={cn(
-                "absolute right-2 top-1/2 -translate-y-1/2 bg-primary/10 text-primary rounded hover:bg-primary hover:text-primary-foreground transition-colors",
-                compact ? "p-0.5" : "p-1.5 right-3",
+                "absolute right-1 top-1/2 flex min-h-11 min-w-11 -translate-y-1/2 items-center justify-center bg-primary/10 text-primary rounded hover:bg-primary hover:text-primary-foreground transition-colors sm:min-h-0 sm:min-w-0",
+                compact ? "p-2 sm:p-0.5" : "p-2.5 right-2 sm:p-1.5 sm:right-3",
               )}
               data-testid="button-search-submit"
             >
@@ -146,22 +159,31 @@ export function SearchCombobox({
             </div>
           ) : null}
           {!isLoading && results && results.length > 0 && (
-            <ul className="max-h-[300px] overflow-auto py-2">
+            <ul
+              id="stock-search-results"
+              role="listbox"
+              className="scroll-thin max-h-[min(320px,60dvh)] overflow-auto py-2"
+            >
               {results.map((stock) => (
                 <li key={stock.ticker}>
                   <button
+                    type="button"
+                    role="option"
+                    aria-selected={false}
                     onClick={() => handleSelect(stock.ticker)}
-                    className="w-full px-4 py-3 flex flex-col md:flex-row md:items-center justify-between hover:bg-secondary transition-colors text-left gap-1 md:gap-4"
+                    className="flex min-h-11 w-full flex-col justify-between gap-1 px-4 py-2.5 text-left hover:bg-secondary transition-colors md:flex-row md:items-center md:gap-4"
                     data-testid={`search-result-${stock.ticker}`}
                   >
-                    <span className="font-mono font-bold text-foreground">
-                      {stock.ticker}
+                    <span className="flex items-center justify-between gap-2 md:contents">
+                      <span className="font-mono font-bold text-foreground">
+                        {stock.ticker}
+                      </span>
+                      <span className="text-xs font-mono px-2 py-1 rounded bg-secondary-foreground/5 text-muted-foreground md:order-3">
+                        {stock.exchange}
+                      </span>
                     </span>
                     <span className="text-sm text-muted-foreground truncate flex-1">
                       {stock.companyName}
-                    </span>
-                    <span className="text-xs font-mono px-2 py-1 rounded bg-secondary-foreground/5 text-muted-foreground">
-                      {stock.exchange}
                     </span>
                   </button>
                 </li>

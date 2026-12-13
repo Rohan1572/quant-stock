@@ -1,9 +1,28 @@
 <!doctype html>
 <html lang="en">
+    <!-- eslint-disable @html-eslint/use-baseline -- theme-color/manifest below are progressive enhancements, safe to omit where unsupported -->
     <head>
         <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>QuantStock</title>
+        <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+        >
+        <meta
+            name="theme-color"
+            content="#faf8f5"
+            media="(prefers-color-scheme: light)"
+        >
+        <meta
+            name="theme-color"
+            content="#141622"
+            media="(prefers-color-scheme: dark)"
+        >
+        <meta name="mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-status-bar-style" content="default">
+        <meta name="apple-mobile-web-app-title" content="QuantStock">
+        <link rel="manifest" href="/manifest.webmanifest">
+        <title>QuantStock — Stock Scoring &amp; Portfolio Review</title>
         <meta
             name="description"
             content="QuantStock — research and score stocks with transparent fundamentals."
@@ -26,15 +45,27 @@
             type="image/svg+xml"
             href="/favicon.svg"
         >
+        <script>
+            try {
+                var t = localStorage.getItem("qs_theme");
+                if (
+                    t === "dark" ||
+                    (!t &&
+                        window.matchMedia("(prefers-color-scheme: dark)")
+                            .matches)
+                ) {
+                    document.documentElement.classList.add("dark");
+                }
+            } catch (e) {
+                // Ignore: storage may be unavailable (private mode/blocked cookies).
+                // Falling back to the default light theme is the safe behaviour.
+            }
+        </script>
         <link rel="preconnect" href="https://fonts.googleapis.com">
         <link
             rel="preconnect"
             href="https://fonts.gstatic.com"
             crossorigin
-        >
-        <link
-            href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
-            rel="stylesheet"
         >
     </head>
     <body>

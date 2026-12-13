@@ -834,7 +834,7 @@ export default function Portfolio() {
             {analysisStatus !== "complete" && (
               <div
                 aria-live="polite"
-                className="mt-2 rounded-lg border border-amber-400 bg-amber-100 p-3 text-sm"
+                className="mt-2 rounded-lg border border-amber-400 bg-amber-100 p-3 text-sm text-slate-800 dark:text-slate-950"
               >
                 {analysisStatus === "partial"
                   ? "Partial preview: recommendations below are based on the analysable holdings only; excluded positions are listed with reasons and are provisional."

@@ -2,6 +2,8 @@ import { useRef, useState } from "react";
 import {
   BriefcaseBusiness,
   Download,
+  Minus,
+  Plus,
   RefreshCw,
   Save,
   Trash2,
@@ -438,6 +440,12 @@ export default function Portfolio() {
     markChanged();
   }
 
+  function stepQuantity(index: number, delta: 1 | -1) {
+    const current = holdings[index]?.quantity;
+    const base = Number.isFinite(current) ? (current as number) : 0;
+    updateHolding(index, "quantity", String(Math.max(0, base + delta)));
+  }
+
   function addHolding() {
     setHoldings((current) => [
       ...current,
@@ -727,14 +735,36 @@ export default function Portfolio() {
                       />
                     </TableCell>
                     <TableCell>
-                      <Input
-                        type="number"
-                        min="0"
-                        value={holding.quantity}
-                        onChange={(event) =>
-                          updateHolding(index, "quantity", event.target.value)
-                        }
-                      />
+                      <div className="flex items-center gap-1">
+                        <Button
+                          variant="outline"
+                          size="icon"
+                          className="h-9 w-9 shrink-0"
+                          aria-label={`Decrease shares for ${holding.ticker || "this holding"}`}
+                          disabled={holding.quantity <= 0}
+                          onClick={() => stepQuantity(index, -1)}
+                        >
+                          <Minus className="h-4 w-4" />
+                        </Button>
+                        <Input
+                          type="number"
+                          min="0"
+                          className="min-w-0 flex-1 text-center"
+                          value={holding.quantity}
+                          onChange={(event) =>
+                            updateHolding(index, "quantity", event.target.value)
+                          }
+                        />
+                        <Button
+                          variant="outline"
+                          size="icon"
+                          className="h-9 w-9 shrink-0"
+                          aria-label={`Increase shares for ${holding.ticker || "this holding"}`}
+                          onClick={() => stepQuantity(index, 1)}
+                        >
+                          <Plus className="h-4 w-4" />
+                        </Button>
+                      </div>
                     </TableCell>
                     <TableCell>
                       <Input

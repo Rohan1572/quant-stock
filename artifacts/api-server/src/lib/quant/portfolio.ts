@@ -211,6 +211,51 @@ function buyRationale(isExisting: boolean, crowdingPenalty: number): string {
     : `Eligible candidate ranked by adjusted score and confidence${adjustment}.`;
 }
 
+function recommendationPriority(action: PortfolioAction): number {
+  if (action.side === "hold") return 6;
+  if (action.side === "buy") return 5;
+  const reason = action.reasonCodes[0];
+  if (reason === "POOR_FUNDAMENTALS_CONFIRMED") return 0;
+  if (
+    reason === "SEVERE_CONCENTRATION" ||
+    reason === "WINNER_CONCENTRATION_CAP"
+  )
+    return 1;
+  if (
+    reason === "MICRO_POSITION_EXIT" ||
+    reason === "WEAK_SCORE_STAGED_EXIT" ||
+    reason === "WEAK_SCORE_PROTECT_GAINS"
+  )
+    return 2;
+  if (reason === "OVERWEIGHT_NO_TRADE_BAND") return 3;
+  return 4;
+}
+
+function sortRecommendationsByPriority(
+  recommendations: PortfolioAction[],
+): void {
+  const originalOrder = new Map(
+    recommendations.map((action, index) => [action, index]),
+  );
+  recommendations.sort((a, b) => {
+    const priorityDifference =
+      recommendationPriority(a) - recommendationPriority(b);
+    if (priorityDifference !== 0) return priorityDifference;
+
+    // Keep the allocator's dynamically ranked order for buys. For sells,
+    // surface the weakest evidence score first, then the largest exposure.
+    if (a.side === "buy" && b.side === "buy")
+      return originalOrder.get(a)! - originalOrder.get(b)!;
+    return (
+      (a.adjustedScore ?? Number.POSITIVE_INFINITY) -
+        (b.adjustedScore ?? Number.POSITIVE_INFINITY) ||
+      b.currentWeight - a.currentWeight ||
+      b.estimatedValue - a.estimatedValue ||
+      a.ticker.localeCompare(b.ticker)
+    );
+  });
+}
+
 async function batch<T, R>(
   items: T[],
   batchSize: number,
@@ -1024,6 +1069,8 @@ export async function analyzePortfolio(input: {
   warnings.push(
     "Estimated model values exclude taxes, fees, spread, slippage, settlement, and real-time liquidity.",
   );
+
+  sortRecommendationsByPriority(actions);
 
   const fingerprintInput = [
     PORTFOLIO_RULES_VERSION,

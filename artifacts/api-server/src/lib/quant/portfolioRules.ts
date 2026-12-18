@@ -41,7 +41,7 @@ const MIN_BUY_ADJUSTED_SCORE = 55;
 export const MAX_NEW_CANDIDATES = 100;
 
 /** Bump when recommendation or cash-allocation behavior changes. */
-export const PORTFOLIO_RULES_VERSION = "portfolio-rules-v9" as const;
+export const PORTFOLIO_RULES_VERSION = "portfolio-rules-v10" as const;
 
 /**
  * Canonical portfolio sector taxonomy. This is the platform's eleven-sector

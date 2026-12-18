@@ -1350,6 +1350,12 @@ export default function Portfolio() {
                 recommended.
               </span>
             </div>
+            <p className="text-xs text-muted-foreground">
+              Priority order: confirmed fundamental exits, concentration trims,
+              weak-score exits or staged sells, other trims, then buys. Buy
+              recommendations retain the allocator&apos;s score and sector
+              ranking.
+            </p>
             <Table>
               <TableHeader>
                 <TableRow>

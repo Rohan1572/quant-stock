@@ -99,6 +99,8 @@ export interface ComputedScore {
   confidenceBreakdown: ConfidenceBreakdown;
   /** Indicative model-uncertainty band around `overallScore`. */
   scoreRange: ScoreRange;
+  /** True only when a recent cached result is served after a provider outage. */
+  isStale?: boolean;
   /** Shrunk toward neutral for uncertainty; drives the recommendation. */
   adjustedScore: number;
   /** Importance-weighted share of the model that had usable data, 0-1. */
@@ -254,6 +256,7 @@ async function loadScore(
     ttlMs: SCORE_CACHE_TTL_MS,
     compute: () => computeFreshScore(normalized, market),
     mapCached: rowToComputedScore,
+    mapStaleCached: (row) => ({ ...rowToComputedScore(row), isStale: true }),
     onStale: (err) => {
       logger.warn(
         { err, ticker: normalized },

@@ -38,6 +38,7 @@ export async function resolveScoreCache<TCached, TScore>(options: {
   compute: () => Promise<TScore>;
   persist: (score: TScore) => Promise<void>;
   mapCached: (cached: TCached) => TScore;
+  mapStaleCached?: (cached: TCached) => TScore;
   onStale?: (error: unknown, cached: TCached) => void;
 }): Promise<TScore> {
   const {
@@ -48,6 +49,7 @@ export async function resolveScoreCache<TCached, TScore>(options: {
     compute,
     persist,
     mapCached,
+    mapStaleCached,
     onStale,
   } = options;
   const cachedAgeMs = cached ? now - cached.computedAt.getTime() : Infinity;
@@ -72,7 +74,7 @@ export async function resolveScoreCache<TCached, TScore>(options: {
       shouldServeStaleScore(error, cached.dcfAssumptions)
     ) {
       onStale?.(error, cached.value);
-      return mapCached(cached.value);
+      return (mapStaleCached ?? mapCached)(cached.value);
     }
     throw error;
   }

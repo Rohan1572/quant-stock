@@ -121,6 +121,8 @@ interface PortfolioActionEvidence {
   benchmarkSource?: "sector" | "market_default";
   /** When the score was computed; lets users see evidence age. */
   scoreComputedAt?: string;
+  /** Cached score was served after a transient provider failure. */
+  scoreStale?: boolean;
 }
 
 interface PortfolioAction extends PortfolioActionEvidence {
@@ -158,6 +160,7 @@ function scoreEvidence(
     benchmarkVersion: score.benchmarkVersion,
     benchmarkSource: score.benchmarkSource,
     scoreComputedAt: score.computedAt.toISOString(),
+    scoreStale: score.isStale === true,
     ...extra,
   };
 }
@@ -948,6 +951,13 @@ export async function analyzePortfolio(input: {
       rationale: buyRationale(candidate.isExisting, crowdingPenalty),
       ...candidate.evidence,
     });
+  }
+
+  const staleScoreActions = actions.filter((action) => action.scoreStale);
+  for (const action of staleScoreActions) {
+    warnings.push(
+      `${action.ticker}: recommendation uses a cached score from ${action.scoreComputedAt ?? "an earlier run"} because fresh scoring data was unavailable; reassess when provider data recovers.`,
+    );
   }
 
   // Never block a usable book over a few bad tickers: recommendations are

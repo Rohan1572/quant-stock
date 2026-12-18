@@ -165,7 +165,10 @@ function scoreEvidence(
 type PortfolioAnalysisStatus = "complete" | "partial" | "blocked";
 
 type ExcludedHoldingReason =
-  "missing_price" | "missing_score" | "candidate_data_unavailable";
+  | "missing_price"
+  | "missing_score"
+  | "candidate_data_unavailable"
+  | "ambiguous_resolved_ticker";
 
 interface ExcludedHolding {
   ticker: string;
@@ -339,7 +342,34 @@ export async function analyzePortfolio(input: {
     );
     return { holding, resolvedTicker, profileData };
   });
+  const resolvedHoldingSources = new Map<string, string>();
+  const ambiguousResolvedTickers = new Set<string>();
   for (const { holding, resolvedTicker, profileData } of holdingProfiles) {
+    const canonicalTicker = resolvedTicker.toUpperCase();
+    const priorSource = resolvedHoldingSources.get(canonicalTicker);
+    if (priorSource || ambiguousResolvedTickers.has(canonicalTicker)) {
+      if (priorSource) {
+        const duplicatePosition = positions.findIndex(
+          (position) => position.ticker === canonicalTicker,
+        );
+        if (duplicatePosition >= 0) positions.splice(duplicatePosition, 1);
+        excludedHoldings.push({
+          ticker: priorSource,
+          reason: "ambiguous_resolved_ticker",
+        });
+        resolvedHoldingSources.delete(canonicalTicker);
+        ambiguousResolvedTickers.add(canonicalTicker);
+      }
+      excludedHoldings.push({
+        ticker: holding.ticker,
+        reason: "ambiguous_resolved_ticker",
+      });
+      warnings.push(
+        `${canonicalTicker}: multiple holdings resolve to this ticker; all matching rows are excluded from sizing. Review and combine the listings in your holdings, then reassess.`,
+      );
+      continue;
+    }
+    resolvedHoldingSources.set(canonicalTicker, holding.ticker);
     const price = profileData?.price;
     if (!price || price <= 0) {
       warnings.push(
@@ -595,9 +625,6 @@ export async function analyzePortfolio(input: {
   saleProceeds = roundMoney(saleProceeds);
   const proceedsUsable =
     input.saleProceedsPolicy === "sale_proceeds_extra" ? saleProceeds : 0;
-  const purchaseCapacity = roundMoney(
-    freshCashBudget + Math.max(proceedsUsable, 0),
-  );
   const cashFloor = Math.max(
     (profile.cashFloor / 100) * openingValue,
     freshCashBudget * 0.05,
@@ -607,6 +634,9 @@ export async function analyzePortfolio(input: {
     Math.min(freshCashBudget * 0.95, freshCashBudget - cashFloor),
   );
   const spendableProceeds = Math.max(0, proceedsUsable * 0.95);
+  // Report the same budget the allocator can actually deploy. Gross sale
+  // proceeds remain available separately as modeledSaleProceeds.
+  const purchaseCapacity = roundMoney(spendableFresh + spendableProceeds);
 
   let allocated = 0;
   // Buy headroom is measured against the analysable book (same denominator

@@ -40,8 +40,8 @@ const MIN_BUY_ADJUSTED_SCORE = 55;
 /** New-name candidates scored per analysis (existing holdings are always scored separately). */
 export const MAX_NEW_CANDIDATES = 100;
 
-/** Bump when buy eligibility, candidate selection or sizing rules change. */
-export const PORTFOLIO_RULES_VERSION = "portfolio-rules-v8" as const;
+/** Bump when recommendation or cash-allocation behavior changes. */
+export const PORTFOLIO_RULES_VERSION = "portfolio-rules-v9" as const;
 
 /**
  * Canonical portfolio sector taxonomy. This is the platform's eleven-sector

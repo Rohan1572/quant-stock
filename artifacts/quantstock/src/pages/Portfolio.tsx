@@ -1286,33 +1286,37 @@ export default function Portfolio() {
               <div>
                 <b>Fresh budget</b>
                 <div>
-                  {String(
+                  {formatMoney(
                     (analysis as { freshCashBudget: number }).freshCashBudget,
+                    analysisCurrency,
                   )}
                 </div>
               </div>
               <div>
-                <b>Modeled proceeds</b>
+                <b>Gross modeled sale proceeds</b>
                 <div>
-                  {String(
+                  {formatMoney(
                     (analysis as { modeledSaleProceeds: number })
                       .modeledSaleProceeds,
+                    analysisCurrency,
                   )}
                 </div>
               </div>
               <div>
-                <b>Purchase capacity</b>
+                <b>Spendable buy budget</b>
                 <div>
-                  {String(
+                  {formatMoney(
                     (analysis as { purchaseCapacity: number }).purchaseCapacity,
+                    analysisCurrency,
                   )}
                 </div>
               </div>
               <div>
                 <b>Remaining cash</b>
                 <div>
-                  {String(
+                  {formatMoney(
                     (analysis as { remainingCash: number }).remainingCash,
+                    analysisCurrency,
                   )}
                 </div>
               </div>
@@ -1354,7 +1358,7 @@ export default function Portfolio() {
                   <TableHead>Quantity</TableHead>
                   <TableHead>Value</TableHead>
                   <TableHead>Score</TableHead>
-                  <TableHead>Books if sold*</TableHead>
+                  <TableHead>Estimated sale P&amp;L*</TableHead>
                   <TableHead>Holding P&amp;L</TableHead>
                   <TableHead>Reason</TableHead>
                   <TableHead />
@@ -1494,11 +1498,13 @@ export default function Portfolio() {
               </TableBody>
             </Table>
             <p className="text-[11px] text-muted-foreground">
-              * “Books if sold” is a what-if on the recommended quantity at the
-              modelled price, before charges/taxes. This app never executes or
-              records trades — your saved holdings are the record, and you may
-              buy/sell different quantities than recommended. Edit or re-upload
-              your holdings after any trade, then reassess.
+              * “Estimated sale P&amp;L” is a what-if gain or loss on the
+              recommended quantity at the modelled price, before charges/taxes.
+              The spendable buy budget reserves 5% of fresh cash and modeled
+              sale proceeds. This app never executes or records trades — your
+              saved holdings are the record, and you may buy/sell different
+              quantities than recommended. Edit or re-upload your holdings after
+              any trade, then reassess.
             </p>
             {(() => {
               const held = (

@@ -326,7 +326,7 @@ describe("portfolio rules", () => {
       1,
     );
     assert.equal(isTradableBuyQuantity(1), false);
-    assert.equal(PORTFOLIO_RULES_VERSION, "portfolio-rules-v8");
+    assert.equal(PORTFOLIO_RULES_VERSION, "portfolio-rules-v9");
   });
 
   it("resolves sectors watchlist-first, normalises aliases, and flags conflicts", () => {

@@ -152,7 +152,7 @@ describe("portfolio orchestration (mocked provider)", () => {
       dataProvider: provider,
     });
 
-    assert.equal(result.rulesVersion, "portfolio-rules-v8");
+    assert.equal(result.rulesVersion, "portfolio-rules-v9");
     assert.equal(
       calls.getScore.some((t) => t.startsWith("NEW")),
       false,

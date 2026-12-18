@@ -1,5 +1,8 @@
 import { TransientProviderError } from "./providerErrors";
 
+/** Avoid using a score that no longer reflects the current price/trend regime. */
+const MAX_STALE_SCORE_AGE_MS = 5 * 24 * 60 * 60 * 1000;
+
 export interface CachedScore<T> {
   value: T;
   computedAt: Date;
@@ -31,16 +34,28 @@ export async function resolveScoreCache<TCached, TScore>(options: {
   cached: CachedScore<TCached> | null;
   now: number;
   ttlMs: number;
+  maxStaleAgeMs?: number;
   compute: () => Promise<TScore>;
   persist: (score: TScore) => Promise<void>;
   mapCached: (cached: TCached) => TScore;
   onStale?: (error: unknown, cached: TCached) => void;
 }): Promise<TScore> {
-  const { cached, now, ttlMs, compute, persist, mapCached, onStale } = options;
+  const {
+    cached,
+    now,
+    ttlMs,
+    maxStaleAgeMs = MAX_STALE_SCORE_AGE_MS,
+    compute,
+    persist,
+    mapCached,
+    onStale,
+  } = options;
+  const cachedAgeMs = cached ? now - cached.computedAt.getTime() : Infinity;
 
   if (
     cached &&
-    now - cached.computedAt.getTime() < ttlMs &&
+    cachedAgeMs >= 0 &&
+    cachedAgeMs < ttlMs &&
     hasCurrentScoringMethod(cached.dcfAssumptions)
   ) {
     return mapCached(cached.value);
@@ -50,7 +65,12 @@ export async function resolveScoreCache<TCached, TScore>(options: {
   try {
     score = await compute();
   } catch (error) {
-    if (cached && shouldServeStaleScore(error, cached.dcfAssumptions)) {
+    if (
+      cached &&
+      cachedAgeMs >= 0 &&
+      cachedAgeMs <= maxStaleAgeMs &&
+      shouldServeStaleScore(error, cached.dcfAssumptions)
+    ) {
       onStale?.(error, cached.value);
       return mapCached(cached.value);
     }
